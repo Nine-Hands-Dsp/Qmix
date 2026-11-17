@@ -3,8 +3,8 @@
 #include <algorithm>
 
 //==============================================================================
-//  Qmix : couleur de console (mode Analog, caractères Crisp et Vintage)
-//  Interprétation de Qmix, sans mesure de console réelle :
+//  QMix : couleur de console (mode Analog, caractères Crisp et Vintage)
+//  Interprétation de QMix, sans mesure de console réelle :
 //   - Crisp : chaîne d'amplis opérationnels NE5532 / 5534 et VCA de sortie ; la distorsion d'un VCA
 //     se limite surtout aux harmoniques 2 et 3, presque uniquement la 2 d'après les mesures publiées.
 //     -> saturation douce asymétrique (H2 dominante, H3 en plus quand on pousse), identique à toutes les fréquences.
