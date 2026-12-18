@@ -6,14 +6,22 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(QMix VERSION 1.2.6)
+project(QMix VERSION 1.2.8)
 
-include(FetchContent)
-FetchContent_Declare(JUCE
-  GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-  GIT_TAG 8.0.15
-  GIT_SHALLOW ON)
-FetchContent_MakeAvailable(JUCE)
+# JUCE : dossier local (JUCE_DIR, ou ./JUCE à côté des sources) si présent, sinon téléchargé
+if(NOT JUCE_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
+  set(JUCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/JUCE")
+endif()
+if(JUCE_DIR)
+  add_subdirectory("${JUCE_DIR}" "${CMAKE_BINARY_DIR}/JUCE")
+else()
+  include(FetchContent)
+  FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.15
+    GIT_SHALLOW ON)
+  FetchContent_MakeAvailable(JUCE)
+endif()
 
 juce_add_binary_data(QmixAssets SOURCES
   logo/NineHandsLogoWhite.svg

@@ -1384,6 +1384,7 @@ void QmixEditor::timerCallback()
 
     // changements de réglages (souris, automation, MIDI) -> courbes + ligne d'état
     bool changed = false;
+    int nhChanged = 0, nhLast = -1;      // plus de 2 bandes qui bougent dans la même image = changement de preset : pas de ligne d'état
     for (int b = 0; b < qmix::kNumBands; ++b)
     {
         const auto v = proc.bandValues (b);
@@ -1393,14 +1394,15 @@ void QmixEditor::timerCallback()
                        || std::abs (v.freq - o.freq) > 0.0005f * o.freq || std::abs (v.gain - o.gain) > 0.002f || std::abs (v.q - o.q) > 0.0005f * o.q;
         if (diff)
         {
-            changed = true;
-            if (v.used) showStatus (bandSummary (b));
+            changed = true; ++nhChanged;
+            if (v.used) nhLast = b;
             if (! v.used && b == selected) selectBand (-1);
             o = v;
         }
     }
+    if (nhLast >= 0 && nhChanged <= 2) showStatus (bandSummary (nhLast));
     const float out = proc.outParam->load(), scl = proc.scaleParam->load();
-    if (std::abs (out - lastOut) > 0.005f) { lastOut = out; showStatus ("OUTPUT  " + dbStr (out)); }
+    if (std::abs (out - lastOut) > 0.005f) { lastOut = out; if (nhChanged <= 2) showStatus ("OUTPUT  " + dbStr (out)); }
     const float col = proc.colorParam->load();
     const bool colLook = proc.phaseMode.load() == qmix::analog && proc.analogFlavour.load() != qmix::flavourClean;
     if (colorKnob.enabledLook != colLook) { colorKnob.enabledLook = colLook; colorKnob.repaint(); }

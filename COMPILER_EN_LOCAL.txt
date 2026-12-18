@@ -1,0 +1,26 @@
+QMix 1.2.6 - compilation locale (NINE HANDS | DSP)
+==================================================
+
+Contenu
+- Sources de QMix (CMakeLists.txt, *.cpp, *.h, fonts, logo...)
+- JUCE 8.0.15 (dossier JUCE) : rien à télécharger, compilation hors ligne
+
+Windows
+1. Installer Visual Studio 2022 Community avec « Développement Desktop en C++ »
+   (CMake est inclus) - ou CMake 3.22+ séparément.
+2. Double-cliquer build_windows.bat.
+3. Résultat : build\Qmix_artefacts\Release\VST3\QMix.vst3
+   -> à copier dans C:\Program Files\Common Files\VST3
+
+En ligne de commande :
+   cmake -B build -G "Visual Studio 17 2022" -A x64
+   cmake --build build --config Release
+
+macOS
+1. Installer Xcode (ou ses outils en ligne de commande) et CMake 3.22+.
+2. Lancer ./build_macos.sh dans le Terminal.
+3. Résultat : build/Qmix_artefacts/Release/VST3/QMix.vst3
+   -> à copier dans ~/Library/Audio/Plug-Ins/VST3
+
+NineHands Compilateur : pointer l'outil sur ce dossier (le CMakeLists.txt est
+à la racine, cible « Qmix », produit « QMix.vst3 »).
