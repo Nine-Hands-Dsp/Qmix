@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(QMix VERSION 1.2.8)
+project(QMix VERSION 1.2.9)
 
 # JUCE : dossier local (JUCE_DIR, ou ./JUCE à côté des sources) si présent, sinon téléchargé
 if(NOT JUCE_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
@@ -28,7 +28,7 @@ juce_add_binary_data(QmixAssets SOURCES
   fonts/Poppins-Regular.ttf fonts/Poppins-Medium.ttf fonts/Poppins-Bold.ttf)
 
 juce_add_plugin(Qmix
-  COMPANY_NAME "NINE HANDS | DSP"
+  COMPANY_NAME "Nine Hands DSP"
   PLUGIN_MANUFACTURER_CODE Wiga
   PLUGIN_CODE WgQm
   FORMATS VST3

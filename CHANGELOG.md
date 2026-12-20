@@ -1,5 +1,8 @@
 # QMix - historique des modifications
 
+## 1.2.9 (20 déc. 2026)
+- Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
+
 ## 1.2.8 (6 déc. 2026)
 - Changement de preset : plus de ligne d'état d'une bande ni de OUTPUT (plus de 2 bandes qui bougent dans la même image).
 
