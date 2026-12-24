@@ -473,8 +473,8 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
         const double tf = (double) p.freq->load(), tg = (double) p.gain->load() * scale, tq = (double) p.q->load();
         const double thrPos = (double) p.thresh->load(), rng = (double) p.range->load() * scale;
         const bool autoThr = qmix::threshIsAuto (thrPos) || p.dynauto->load() < 0.5f;
-        // attaque / relâchement : 50 % = 1,8 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
-        const double atkB = 1.0 - std::exp (-1.0 / (0.0018 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
+        // attaque / relâchement : 50 % = 2,4 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
+        const double atkB = 1.0 - std::exp (-1.0 / (0.0024 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
         const double relB = 1.0 - std::exp (-1.0 / (0.120 * std::pow (4.0, (p.release->load() - 0.5) * 2.0) * sr));
 
         if (! active && d.amt < 1.0e-5)

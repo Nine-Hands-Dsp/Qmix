@@ -1,5 +1,8 @@
 # QMix - historique des modifications
 
+## 1.3.3 (24 déc. 2026)
+- Dynamique : attaque de 2,4 ms à 50 % (1,8 ms en 1.3.2).
+
 ## 1.3.2 (24 déc. 2026)
 - Dynamique : au-dessus du seuil, la bande suit le dépassement dB pour dB jusqu'à RANGE, avec un genou doux de 27 dB (avant : 1 dB pour 2 dB, genou de 6 dB).
 - Seuil Auto : fixé à −20 dB dans la bande, quel que soit le niveau moyen (avant : il suivait le niveau moyen de la bande).
