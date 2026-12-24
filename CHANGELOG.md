@@ -7,7 +7,7 @@
 - Low Cut / High Cut : pentes intermédiaires (entre deux valeurs classiques) recalées, vraies pentes douces entre 0 et 6 dB/oct (à 0, la bande ne fait rien), Q très bas (sous 0,15) pris en compte, résonance presque absente en Brickwall.
 - Flat Tilt : pente parfaitement droite d'un bout à l'autre du spectre (avant : limitée à cinq octaves autour de la fréquence).
 - Mode Analog : plateaux et tilt résonants dans l'aigu, notch larges et passe-bande très larges nettement plus fidèles près de 20 kHz.
-- Projets et presets des versions précédentes : Q et pente des plateaux, du Tilt Shelf et du Band Pass convertis à l'ouverture, le son reste le même. Seules les coupes réglées sur une pente intermédiaire changent légèrement.
+- Projets et presets des versions précédentes : Q et pente des plateaux, du Tilt Shelf et du Band Pass convertis à l'ouverture, le son reste le même. Le son change en revanche pour les coupes à pente intermédiaire (de 1 à 10 dB dans la partie coupée), les coupes en Brickwall avec un Q différent de 1, les coupes à Q très bas et le Flat Tilt loin de sa fréquence.
 
 ## 1.3.4 (24 déc. 2026)
 - Dynamique : détecteur plus rapide ; attaque de 0,4 ms à 50 %.
