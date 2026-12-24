@@ -250,27 +250,24 @@ int main()
         std::cout << "Linear Phase : ecart max L->L " << worst << " dB\n";
     }
 
-    // 4. bande dynamique : sinus à la fréquence de la bande, du seuil au plein RANGE (1 dB par dB, genou 27 dB), puis seuil Auto
-    for (int autoT = 0; autoT < 2; ++autoT)
+    // 4. bande dynamique : niveau (sinus, bruit), seuil Auto et marche de niveau, mesurés comme les mesures de comparaison
     {
-        p.phaseMode = qmix::analog; p.prepareToPlay (48000.0, 512);
-        p.loadFactoryPreset (0);
-        const int b = p.createBand (1000.0f, 0.0f, qmix::bell);
-        p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", autoT ? 1.0f : (float) qmix::threshPosFromDb (-62.7)); p.setBandParam (b, "range", -22.5f);
-        MidiBuffer m; std::cout << (autoT ? "  dynamique, seuil Auto :" : "  dynamique, seuil -62.7 dB :");
-        for (double lev = -90.0; lev <= 0.0; lev += 5.0)
-        {
-            AudioBuffer<float> x (2, 512); double ph = 0; double outRms = 0; int cnt = 0;
-            const double a = Decibels::decibelsToGain (lev) * std::sqrt (2.0);
-            for (int k = 0; k < 160; ++k)
-            {
-                for (int i = 0; i < 512; ++i) { const float v = (float) (a * std::sin (ph)); ph += 2 * MathConstants<double>::pi * 1000.0 / 48000.0; x.setSample (0, i, v); x.setSample (1, i, v); }
-                p.processBlock (x, m);
-                if (k > 120) for (int i = 0; i < 512; ++i) { outRms += x.getSample (0, i) * x.getSample (0, i); ++cnt; }
-            }
-            std::cout << " " << lev << ":" << String (10 * std::log10 (outRms / cnt) - lev, 2);
+        auto setup = [&] (bool autoT, double thr) { p.phaseMode = qmix::analog; p.prepareToPlay (48000.0, 512); p.loadFactoryPreset (0); const int b = p.createBand (1000.0f, 0.0f, qmix::bell);
+            p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", autoT ? 1.0f : (float) qmix::threshPosFromDb (thr)); p.setBandParam (b, "range", -22.5f); return b; };
+        auto run = [&] (std::vector<float>& in) { std::vector<float> out (in.size()); MidiBuffer m; AudioBuffer<float> x (2, 512);
+            for (size_t o = 0; o < in.size(); o += 512) { const int n = (int) std::min<size_t> (512, in.size() - o); x.setSize (2, n, false, false, true); for (int i = 0; i < n; ++i) { x.setSample (0, i, in[o + (size_t) i]); x.setSample (1, i, in[o + (size_t) i]); } p.processBlock (x, m); for (int i = 0; i < n; ++i) out[o + (size_t) i] = x.getSample (0, i); } return out; };
+        auto noise = [] (double rms, size_t n, uint32_t s) { std::vector<float> b (n); for (auto& v : b) { double g = 0; for (int k = 0; k < 6; ++k) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; g += s / 4294967296.0 - 0.5; } v = (float) (g * rms * std::sqrt (2.0)); } return b; };
+        auto sine = [] (double rms, size_t n) { std::vector<float> b (n); for (size_t i = 0; i < n; ++i) b[i] = (float) (rms * std::sqrt (2.0) * std::sin (2 * MathConstants<double>::pi * 1000.0 * (double) i / 48000.0)); return b; };
+        auto rmsdb = [] (const std::vector<float>& v, size_t a, size_t n) { double s = 0; for (size_t i = a; i < a + n; ++i) s += (double) v[i] * v[i]; return 10 * std::log10 (s / (double) n + 1e-30); };
+        for (int mode = 0; mode < 3; ++mode)
+        {   std::cout << (mode == 0 ? "  dynamique, sinus, seuil -63 dB :" : mode == 1 ? "  dynamique, sinus, seuil Auto :" : "  dynamique, bruit, seuil -63 dB :");
+            for (double lev = -90.0; lev <= 0.0; lev += 5.0) { setup (mode == 1, -63.0); const size_t N = 48000 * 16 / 10; auto in = mode == 2 ? noise (Decibels::decibelsToGain (lev), N, 7) : sine (Decibels::decibelsToGain (lev), N); auto out = run (in); const size_t st = 48000 * 6 / 10; std::cout << " " << lev << ":" << String (rmsdb (out, st, N - st) - rmsdb (in, st, N - st), 2); }
+            std::cout << "\n"; }
+        {   // marche -80 -> -30 -> -80 dBFS au sinus 1 kHz, gain par detection synchrone sur 10 ms
+            setup (false, -63.0); const size_t N = (size_t) (48000 * 3.5); auto in = sine (1.0, N); for (size_t i = 0; i < N; ++i) { const double t = (double) i / 48000.0; in[i] *= (float) Decibels::decibelsToGain (t < 1 || t >= 2 ? -80.0 : -30.0); }
+            auto out = run (in); auto amp = [] (const std::vector<float>& v, size_t a) { double si = 0, co = 0; for (size_t i = a; i < a + 480; ++i) { const double w = 2 * MathConstants<double>::pi * 1000.0 * (double) i / 48000.0; si += v[i] * std::sin (w); co += v[i] * std::cos (w); } return std::sqrt (si * si + co * co); };
+            std::cout << "  dynamique, marche :"; for (double t = 0.98; t < 2.5; t += 0.01) { const size_t a = (size_t) (t * 48000); std::cout << " " << String (20 * std::log10 ((amp (out, a) + 1e-20) / (amp (in, a) + 1e-20)), 2); } std::cout << "\n";
         }
-        std::cout << "\n";
     }
 
     // 4 bis. caractère du mode Analog : largeur des cloches selon le gain, plateaux, et mesure = courbe

@@ -1,5 +1,10 @@
 # QMix - historique des modifications
 
+## 1.3.4 (24 déc. 2026)
+- Dynamique : détecteur plus rapide ; attaque de 0,4 ms à 50 %.
+- Dynamique : retour progressif en deux étages (250 et 53 ms à 50 %), qui commence dès que le niveau baisse (avant : le retour attendait que le détecteur redescende).
+- Seuil Auto : −20,5 dB.
+
 ## 1.3.3 (24 déc. 2026)
 - Dynamique : attaque de 2,4 ms à 50 % (1,8 ms en 1.3.2).
 

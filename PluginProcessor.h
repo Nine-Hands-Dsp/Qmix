@@ -141,7 +141,7 @@ private:
         // détecteur de la bande dynamique
         qmix::SectionCoeffs det;
         qmix::SvfState detSt[2];
-        double env = 0.0, dynGain = 0.0;
+        double env = 0.0, dynGain = 0.0, dynS1 = 0.0, dynS2 = 0.0;   // detecteur (puissance) et action lissee (attaque, puis retour en deux etages)
         void reset() { for (auto& ch : st) for (auto& s : ch) s.reset(); detSt[0].reset(); detSt[1].reset(); }
     };
     BandDsp dsp[qmix::kNumBands];

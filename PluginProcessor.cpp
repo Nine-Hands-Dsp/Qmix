@@ -282,7 +282,7 @@ void QmixProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     monoTmp.assign ((size_t) maxBlock * 2, 0.0f);
     workL.assign ((size_t) maxBlock * 2, 0.0);
     workR.assign ((size_t) maxBlock * 2, 0.0);
-    for (auto& d : dsp) { d.reset(); d.primed = false; d.amt = 0.0; d.lastType = -1; d.env = 0.0; d.dynGain = 0.0; }
+    for (auto& d : dsp) { d.reset(); d.primed = false; d.amt = 0.0; d.lastType = -1; d.env = 0.0; d.dynGain = 0.0; d.dynS1 = d.dynS2 = 0.0; }
     outSmooth = Decibels::decibelsToGain ((double) outParam->load());
     colour.prepare (sampleRate);
     colour.setMixTime (0.02);
@@ -473,14 +473,16 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
         const double tf = (double) p.freq->load(), tg = (double) p.gain->load() * scale, tq = (double) p.q->load();
         const double thrPos = (double) p.thresh->load(), rng = (double) p.range->load() * scale;
         const bool autoThr = qmix::threshIsAuto (thrPos) || p.dynauto->load() < 0.5f;
-        // attaque / relâchement : 50 % = 2,4 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
-        const double atkB = 1.0 - std::exp (-1.0 / (0.0024 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
-        const double relB = 1.0 - std::exp (-1.0 / (0.120 * std::pow (4.0, (p.release->load() - 0.5) * 2.0) * sr));
+        // détecteur : puissance dans la bande, lissée sur 1 ms ; l'action suit en 0,4 ms (attaque) et revient en deux étages
+        // de 250 et 53 ms (retour) à 50 % ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
+        const double detB = 1.0 - std::exp (-1.0 / (0.001 * sr));
+        const double kA = std::pow (4.0, (p.attack->load() - 0.5) * 2.0), kR = std::pow (4.0, (p.release->load() - 0.5) * 2.0);
+        const double tAtk = 0.0004 * kA, tRel1 = 0.250 * kR, tRel2 = 0.053 * kR;
 
         if (! active && d.amt < 1.0e-5)
         {
             if (d.primed) { d.reset(); d.primed = false; }
-            d.amt = 0.0; d.lastType = -1; d.env = 0.0; d.dynGain = 0.0; dynDb[b] = 0.0f;
+            d.amt = 0.0; d.lastType = -1; d.env = 0.0; d.dynGain = 0.0; d.dynS1 = d.dynS2 = 0.0; dynDb[b] = 0.0f;
             continue;
         }
         if (! d.primed) { d.sFreq = tf; d.sGain = tg; d.sQ = tq; d.primed = true; d.reset(); d.lastType = type; d.lastSlope = slope; d.lastMode = modeKey; d.dFreq = -1; d.kFreq = -1; d.n = 0; }
@@ -529,16 +531,19 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
                                           if (R != nullptr) x = jmax (x, std::abs (d.det.tick (R[i], d.detSt[1])));
                                           break;
                     }
-                    env += (x - env) * (x > env ? atkB : relB);
+                    env += (x * x - env) * detB;
                 }
                 d.env = env;
-                const double envDb = 20.0 * std::log10 (env + 1.0e-9);
-                // seuil automatique : -20,3 dB dans la bande (crête du détecteur)
-                const double thr = autoThr ? -20.3 : qmix::threshDbFromPos (thrPos);
+                const double envDb = 10.0 * std::log10 (2.0 * env + 1.0e-18) - 0.72;   // crête équivalente d'un sinus (ondulation du détecteur compensée)
+                // seuil automatique : -20,5 dB dans la bande
+                const double thr = autoThr ? -20.5 : qmix::threshDbFromPos (thrPos);
                 const double over = envDb - thr;
                 constexpr double knee = 27.0;
                 const double o = over <= -knee * 0.5 ? 0.0 : over >= knee * 0.5 ? over : (over + knee * 0.5) * (over + knee * 0.5) / (2.0 * knee);
-                dyn = jlimit (-std::abs (rng), std::abs (rng), (rng >= 0 ? 1.0 : -1.0) * o);
+                const double want = jmin (std::abs (rng), o), T = (double) len / sr;
+                if (want > d.dynS1) d.dynS1 += (want - d.dynS1) * (1.0 - std::exp (-T / tAtk)); else d.dynS1 += (want - d.dynS1) * (1.0 - std::exp (-T / tRel1));
+                if (d.dynS1 > d.dynS2) d.dynS2 += (d.dynS1 - d.dynS2) * (1.0 - std::exp (-T / tAtk)); else d.dynS2 += (d.dynS1 - d.dynS2) * (1.0 - std::exp (-T / tRel2));
+                dyn = (rng >= 0 ? 1.0 : -1.0) * d.dynS2;
                 d.dynGain = dyn;
                 dynDb[b] = (float) dyn;
             }
