@@ -65,8 +65,9 @@ int main()
         for (double f : { 1000.0, 5000.0, 10000.0, 14000.0, 18000.0 })
             for (double q : { 0.5, 1.0, 3.0 })
                 for (double g : { -12.0, 6.0, 12.0 }) cases.push_back ({ qmix::bell, f, g, q, 3 });
-        for (double f : { 3000.0, 8000.0, 12000.0 }) for (double g : { -9.0, 9.0 }) { cases.push_back ({ qmix::highShelf, f, g, 0.7, 3 }); cases.push_back ({ qmix::lowShelf, f, g, 0.7, 3 }); }
-        for (double f : { 6000.0, 12000.0, 16000.0 }) for (int sl : { 1, 3, 6 }) cases.push_back ({ qmix::highCut, f, 0, 0.7071, sl });
+        for (double f : { 3000.0, 8000.0, 12000.0 }) for (double g : { -9.0, 9.0 }) { for (int sl : { 6, 12, 24, 45, 96 }) { cases.push_back ({ qmix::highShelf, f, g, 1.0, sl }); cases.push_back ({ qmix::lowShelf, f, g, 1.0, sl }); } }
+        for (double f : { 1000.0, 6000.0 }) for (int sl : { 3, 6, 12, 15, 24, 45, 96, 120 }) cases.push_back ({ qmix::bandPass, f, 0, 1.0, sl });
+        for (double f : { 6000.0, 12000.0, 16000.0 }) for (int sl : { 3, 6, 10, 12, 15, 24, 45, 96, 120 }) cases.push_back ({ qmix::highCut, f, 0, 1.0, sl });
         for (auto& c : cases)
         {
             const auto an = qmix::designAnalog (c.t, c.f, c.g, c.q, c.sl);
@@ -121,6 +122,8 @@ int main()
         bench ("24 cloches Analog Clean", [&] (QmixProcessor& q) { bells (q, 1, 0, false); });
         bench ("24 cloches Analog Crisp + COLOR", [&] (QmixProcessor& q) { bells (q, 1, 1, false); });
         bench ("24 cloches dynamiques Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, true); });
+        bench ("24 plateaux 96 dB/oct Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, false); for (int b = 0; b < 24; ++b) { q.setBandParam (b, "type", (float) (b % 2 ? qmix::lowShelf : qmix::highShelf)); q.setBandParam (b, "slope", (float) qmix::slopePosFromDb (96.0)); } });
+        bench ("24 plateaux dynamiques 24 dB/oct Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, true); for (int b = 0; b < 24; ++b) { q.setBandParam (b, "type", (float) (b % 2 ? qmix::lowShelf : qmix::highShelf)); q.setBandParam (b, "slope", (float) qmix::slopePosFromDb (24.0)); } });
         bench ("4 coupes 96 dB/oct + 20 cloches M/S Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, false); for (int b = 0; b < 4; ++b) { q.setBandParam (b, "type", (float) qmix::lowCut); q.setBandParam (b, "slope", (float) qmix::slopePosFromDb (96.0)); }
                                                                                     for (int b = 4; b < 24; ++b) q.setBandParam (b, "place", (float) (b % 2 ? qmix::mid : qmix::side)); });
         bench ("24 cloches Linear Phase Medium", [&] (QmixProcessor& q) { bells (q, 2, 0, false); });
@@ -219,6 +222,58 @@ int main()
         std::cout << "MIGRATION preset : forme bande 2 = " << qmix::typeName (p.bandValues (b1).type) << ", q cloche " << p.bandValues (b0).q << "\n";
     }
 
+    // 2 quater. format 3 (avant 1.4.0) : plateaux, tilt et passe-bande gardent leur son ; Q et pente convertis
+    {
+        double worst = 0;
+        for (int type : { (int) qmix::lowShelf, (int) qmix::highShelf, (int) qmix::tiltShelf }) for (float qOld : { 0.5f, 1.0f, 2.0f })
+        {
+            p.loadFactoryPreset (0);
+            const int bb = p.createBand (900.0f, 7.0f, type); p.setBandParam (bb, "q", qOld); p.setBandParam (bb, "slope", 0.55f);
+            MemoryBlock mb; p.getStateInformation (mb);
+            auto t = ValueTree::fromXml (*AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize())); t.setProperty ("qfmt", 3, nullptr);
+            auto pt = p.savePresetTree(); pt.setProperty ("qfmt", 3, nullptr);
+            MemoryBlock old; AudioProcessor::copyXmlToBinary (*t.createXml(), old);
+            for (int way = 0; way < 2; ++way)
+            {
+                if (way == 0) p.setStateInformation (old.getData(), (int) old.getSize()); else p.loadPresetTree (pt, "old");
+                const auto v = p.bandValues (bb);
+                const auto d = qmix::designAnalog (v.type, v.freq, v.gain, v.q, v.slope);
+                for (double f = 30; f < 18000; f *= 1.2)
+                {
+                    // ancien plateau : une section, Q classique = Q affiché / racine de 2
+                    const double A = std::pow (10.0, (type == qmix::tiltShelf ? 14.0 : 7.0) / 40.0), sA = std::sqrt (A), w = f / 900.0; const std::complex<double> j (0, w);
+                    const double k = 1.0 / (qOld * qmix::kQScale);
+                    const auto hi = A * (A * j * j + sA * k * j + 1.0) / (j * j + sA * k * j + A);
+                    const auto lo = A * (j * j + sA * k * j + A) / (A * j * j + sA * k * j + 1.0);
+                    const double ref = 20 * std::log10 (std::abs (type == qmix::lowShelf ? lo : hi)) - (type == qmix::tiltShelf ? 7.0 : 0.0);
+                    worst = jmax (worst, std::abs (qmix::analogDb (d, f) - ref));
+                }
+            }
+        }
+        std::cout << "MIGRATION 1.4.0 : ecart max des anciens plateaux " << worst << " dB\n";
+    }
+
+    // 2 quinquies. toutes les formes et pentes au hasard, réglages qui bougent : jamais de saut ni de valeur folle
+    {
+        std::mt19937 rg (11); std::uniform_real_distribution<float> U (0.0f, 1.0f); Random nr (5);
+        for (int mode : { (int) qmix::zeroLatency, (int) qmix::analog })
+        {
+            float peak = 0; bool ok = true;
+            QmixProcessor q; q.setPlayConfigDetails (2, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512); q.phaseMode = mode;
+            const int bb = q.createBand (1000.0f, 6.0f, 0);
+            AudioBuffer<float> x (2, 512); MidiBuffer m;
+            for (int k = 0; k < 6000; ++k)
+            {
+                if (k % 6 == 0) { q.setBandParam (bb, "type", (float) ((k / 6) % qmix::numTypes)); q.setBandParam (bb, "freq", 10.0f * std::pow (3000.0f, U (rg))); q.setBandParam (bb, "gain", -12.0f + 24.0f * U (rg)); q.setBandParam (bb, "q", 0.025f * std::pow (160.0f, U (rg))); }
+                q.setBandParam (bb, "slope", U (rg));
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) x.setSample (c, i, nr.nextFloat() * 0.2f - 0.1f);
+                q.processBlock (x, m);
+                const float pk = x.getMagnitude (0, 512); if (! std::isfinite (pk)) ok = false; peak = jmax (peak, pk);
+            }
+            std::cout << "ROBUSTESSE mode " << mode << " : " << (ok ? "ok" : "VALEUR NON FINIE") << ", crete " << Decibels::gainToDecibels (peak) << " dB (entree -20)\n";
+        }
+    }
+
     // 3. phase linéaire : latence, symétrie, module = prototype analogique (y compris Mid/Side)
     {
         p.phaseMode = qmix::linearPhase; p.lpQuality = 1;
@@ -281,7 +336,7 @@ int main()
             for (double f = 30; f < 20000; f *= 1.002) { const double v = qmix::responseDb (d, f, 48000.0); if (v > g * 0.5) { if (lo == 0) lo = f; hi = f; } }
             std::cout << "  cloche Q1 " << g << " dB -> " << std::log2 (hi / lo) << " oct";
         }
-        const auto sh = qmix::design (qmix::lowShelf, 100, 12, 0.7071, 3, 48000.0, qmix::analog, nullptr, false, fl);
+        const auto sh = qmix::design (qmix::lowShelf, 100, 12, 0.7071, 12, 48000.0, qmix::analog, nullptr, false, fl);
         double mn = 0; for (double f = 100; f < 3000; f *= 1.01) mn = jmin (mn, qmix::responseDb (sh, f, 48000.0));
         std::cout << "  | plateau bas +12 dB : creux " << mn << " dB\n";
     }
@@ -365,6 +420,10 @@ int main()
         auto quiet = [&] { ed->statusTime = -10; ed->statusAlpha = 0; ed->display.hover = -1; };
         quiet(); snap (*ed, "qmix_overview.png", 2.0f);
         ed->showStatus (ed->bandSummary (2)); ed->statusAlpha = 1.0f; snap (*ed, "qmix_status.png", 2.0f);
+        // plateau et passe-bande à pente réglable (contrôle visuel)
+        const float s3 = p.bandValues (3).slopePos;
+        p.setBandParam (3, "slope", (float) qmix::slopePosFromDb (48.0)); p.setBandParam (3, "gain", 9.0f); ed->selectBand (3); runAudio (p, ed.get(), 30); quiet(); snap (*ed, "qmix_shelf.png", 2.0f);
+        p.setBandParam (3, "slope", s3); p.setBandParam (3, "gain", 2.0f);
         ed->selectBand (4); runAudio (p, ed.get(), 30); quiet(); ed->display.hover = 4; snap (*ed, "qmix_dyn.png", 2.0f);
         p.phaseMode = qmix::linearPhase; ed->selectBand (-1); runAudio (p, ed.get(), 30); quiet(); snap (*ed, "qmix_linear.png", 2.0f);
         // même réglage, trois caractères (cloches à +4 / −4 dB et plateau bas +8 dB)

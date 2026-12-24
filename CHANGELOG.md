@@ -1,5 +1,14 @@
 # QMix - historique des modifications
 
+## 1.4.0 (24 déc. 2026)
+- Low Shelf, High Shelf et Tilt Shelf : la pente est maintenant réglable, de 6 dB/oct à Brickwall (avant : toujours 12 dB/oct).
+- Band Pass : pente réglable de chaque côté, de 0 (sans effet) à Brickwall.
+- Q des plateaux et du Tilt Shelf : action plus progressive sur toute la course.
+- Low Cut / High Cut : pentes intermédiaires (entre deux valeurs classiques) recalées, vraies pentes douces entre 0 et 6 dB/oct (à 0, la bande ne fait rien), Q très bas (sous 0,15) pris en compte, résonance presque absente en Brickwall.
+- Flat Tilt : pente parfaitement droite d'un bout à l'autre du spectre (avant : limitée à cinq octaves autour de la fréquence).
+- Mode Analog : plateaux et tilt résonants dans l'aigu, notch larges et passe-bande très larges nettement plus fidèles près de 20 kHz.
+- Projets et presets des versions précédentes : Q et pente des plateaux, du Tilt Shelf et du Band Pass convertis à l'ouverture, le son reste le même. Seules les coupes réglées sur une pente intermédiaire changent légèrement.
+
 ## 1.3.4 (24 déc. 2026)
 - Dynamique : détecteur plus rapide ; attaque de 0,4 ms à 50 %.
 - Dynamique : retour progressif en deux étages (250 et 53 ms à 50 %), qui commence dès que le niveau baisse (avant : le retour attendait que le détecteur redescende).

@@ -114,9 +114,9 @@ f = [NextPageTemplate("p"), Spacer(1, 1), PageBreak()]
 # ---------- 1. Présentation ----------
 f.append(P("1. Présentation", "h1"))
 f += [P("<b>QMix</b> est un égaliseur paramétrique de mixage : jusqu'à <b>24 bandes</b> que l'on règle directement sur la courbe, un analyseur de spectre en temps réel, des <b>bandes dynamiques</b> et <b>trois modes de traitement</b> au choix selon ce que l'on attend de la phase et de la latence."),
-      P("Le moteur a été écrit entièrement pour QMix (il ne reprend pas le code de ReaEQ). Chaque bande est d'abord décrite comme un vrai filtre analogique, puis transposée en numérique selon le mode choisi. La courbe affichée n'est pas une approximation : elle est calculée avec exactement les mêmes filtres que le son, et l'écart mesuré entre les deux est de l'ordre du millième de dB.")]
+      P("Le moteur a été écrit entièrement pour QMix. Chaque bande est d'abord décrite comme un vrai filtre analogique, puis transposée en numérique selon le mode choisi. La courbe affichée n'est pas une approximation : elle est calculée avec exactement les mêmes filtres que le son, et l'écart mesuré entre les deux est de l'ordre du millième de dB.")]
 f.append(P("Ce que QMix sait faire", "h2"))
-f += bullets(["24 bandes : cloche, plateau bas, plateau haut, coupe-bas, coupe-haut (pente continue jusqu'à 96 dB/oct et Brickwall, résonance réglable), notch, passe-bande, tilt.",
+f += bullets(["24 bandes : cloche, plateau bas, plateau haut, coupe-bas, coupe-haut, notch, passe-bande, tilt, avec une pente continue jusqu'à 96 dB/oct et Brickwall sur toutes les formes sauf notch, Flat Tilt et All Pass.",
               "Chaque bande agit en stéréo, sur la gauche, la droite, le Mid ou le Side.",
               "Modes <b>Zero Latency</b>, <b>Analog</b> (avec le caractère des consoles <b>Crisp</b> ou <b>Vintage</b> au choix) et <b>Linear Phase</b> (section 6).",
               "Bandes dynamiques : la bande s'enfonce ou se relève toute seule quand le signal dépasse un seuil (section 7).",
@@ -165,12 +165,12 @@ f += bullets(["<b>Double-clic</b> dans une zone vide de l'écran : crée une ban
 f.append(P("Formes", "h2"))
 f.append(table([["Forme", "Réglages", "Remarques"],
                 ["Bell (cloche)", "FREQ, GAIN, Q, pente", "Accentue ou creuse autour de la fréquence ; Q = 1 : une octave de large. Jusqu'à 12 dB/oct : cloche classique ; au-delà, flancs de plus en plus raides et fond plat, jusqu'à Brickwall."],
-                ["Low Shelf / High Shelf", "FREQ, GAIN, Q", "Plateau sous ou au-dessus de la fréquence ; Q règle la pente du passage. Q = 1 : sans dépassement ; au-dessus, léger rebond."],
-                ["Low Cut / High Cut", "FREQ, Q, pente", "Pente continue de 6 dB/oct à 96 dB/oct, puis Brickwall (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct, Q est sans effet."],
+                ["Low Shelf / High Shelf", "FREQ, GAIN, Q, pente", "Plateau sous ou au-dessus de la fréquence ; la pente règle la raideur du passage (12 dB/oct par défaut, 6 = très doux, 96 ou Brickwall = marche franche). Q = 1 : sans dépassement ; au-dessus, rebond de chaque côté."],
+                ["Low Cut / High Cut", "FREQ, Q, pente", "Pente continue de 0 (sans effet) à 96 dB/oct, puis Brickwall (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct et en dessous, Q est sans effet ; en Brickwall, la résonance reste très légère."],
                 ["Notch", "FREQ, Q", "Supprime une fréquence précise (ronflement, sifflement). Q élevé = encoche étroite."],
-                ["Band Pass", "FREQ, Q", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone)."],
-                ["Tilt Shelf", "FREQ, GAIN, Q", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; Q règle la largeur de la bascule."],
-                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, jusqu'à ±gain cinq octaves plus loin. Q sans effet."],
+                ["Band Pass", "FREQ, Q, pente", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone). La pente règle la raideur de chaque côté."],
+                ["Tilt Shelf", "FREQ, GAIN, Q, pente", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; la pente règle la raideur de la bascule, Q son rebond."],
+                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, d'un bout à l'autre du spectre. Q sans effet."],
                 ["All Pass", "FREQ, Q", "Ne change pas le niveau, seulement la phase autour de la fréquence (alignement de deux sources, par exemple)."]],
                [36 * mm, 28 * mm, W - 64 * mm]))
 f.append(P("Placement stéréo", "h2"))
@@ -178,7 +178,7 @@ f.append(P("<b>Stereo</b> : les deux canaux. <b>Left</b> / <b>Right</b> : un seu
 
 # ---------- 5. Panneau ----------
 f.append(P("5. Panneau de la bande", "h1"))
-f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (coupes et cloches ; clic : valeurs classiques, molette : réglage continu, Maj pour le réglage fin), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilts seulement ; chaque bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB, et DYN la met en service avec une plage de −6 dB). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
+f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (cloches, plateaux, coupes, passe-bande et tilt ; clic : valeurs classiques, molette : réglage continu, Maj pour le réglage fin), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilts seulement ; chaque bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB, et DYN la met en service avec une plage de −6 dB). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
 f += bullets(["<b>FREQ</b> : 10 Hz à 30 kHz. <b>GAIN</b> : −30 à +30 dB. <b>Q</b> : 0,025 à 40.",
               "Potards : glisser verticalement (Maj : réglage fin), molette, <b>double-clic</b> : valeur par défaut, <b>clic droit</b> : MIDI Learn (section 9). L'anneau coloré montre la valeur ; celui du gain part du centre."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(panel_dyn, W * 0.82), P("Panneau d'une bande dynamique : FREQ, GAIN, Q, puis THRESHOLD et RANGE.", "small")]))
@@ -188,15 +188,15 @@ f.append(CondPageBreak(70 * mm))
 f.append(P("6. Modes de traitement", "h1"))
 f.append(img(modes, 70 * mm)); f.append(Spacer(1, 2 * mm))
 f.append(P("Zero Latency", "h2"))
-f.append(P("Filtres numériques classiques (transformée bilinéaire, comme ReaEQ ou la plupart des égaliseurs « zéro latence »). Aucune latence, très léger pour le processeur. Contrepartie : près de la limite de l'audio numérique (la moitié de la fréquence d'échantillonnage), les cloches et plateaux aigus se resserrent. À 44,1 kHz, une cloche de +12 dB réglée à 15 kHz ne monte plus qu'à +3,8 dB à 17 kHz, au lieu des +9,2 dB du filtre analogique."))
+f.append(P("Filtres numériques classiques (transformée bilinéaire, comme la plupart des égaliseurs « zéro latence »). Aucune latence, très léger pour le processeur. Contrepartie : près de la limite de l'audio numérique (la moitié de la fréquence d'échantillonnage), les cloches et plateaux aigus se resserrent. À 44,1 kHz, une cloche de +12 dB réglée à 15 kHz ne monte plus qu'à +3,8 dB à 17 kHz, au lieu des +9,2 dB du filtre analogique."))
 f.append(P("Analog (mode par défaut)", "h2"))
 f.append(P("Aucune latence, mais chaque section de filtre est <b>appariée au filtre analogique d'origine</b> : ses pôles sont transposés exactement, et ses zéros sont calculés pour retrouver la réponse analogique jusqu'à 20 kHz. Pour chaque section, QMix compare plusieurs façons de faire et garde celle qui colle le mieux. Résultat : la même cloche à 15 kHz monte à +8,8 dB à 17 kHz (+9,2 dB en analogique). Sur les réglages courants, l'écart avec l'analogique est inférieur à 0,1 dB ; il reste sous 2 dB dans les cas extrêmes au-dessus de 15 kHz (pente de 96 dB/oct, cloche très étroite). La phase est celle d'un égaliseur analogique."))
 f.append(P("Caractère du mode Analog : Clean, CRISP, Vintage", "h2"))
 f.append(P("En mode Analog, un nouveau clic sur le bouton (ou un clic droit, ou clic droit &gt; <b>Analog character</b>) choisit la façon dont les bandes réagissent au gain. Le nom du bouton suit le choix : <b>ANALOG</b>, <b>CRISP</b> ou <b>VINTAGE</b>. Le choix est enregistré avec le projet et avec les presets."))
 f.append(table([["Caractère", "Cloches", "Plateaux"],
-                ["Clean", "Q constant : la largeur ne change pas avec le gain.", "Plateau du 2e ordre tel que réglé."],
+                ["Clean", "Q constant : la largeur ne change pas avec le gain.", "Plateau tel que réglé."],
                 ["Crisp", "Égaliseur « 292 Pink Knob » de la Crisp : Q proportionnel. Les petites corrections sont larges, la courbe se resserre en poussant ; le Q affiché est atteint vers ±18 dB (où, d'après les utilisateurs, les courbes E et G se rejoignent). Avec Q = 1 : 2,4 octaves à 3 dB, 1,8 à 9 dB, 1,4 à 18 dB.", "Plus raides, avec le léger creux (undershoot) avant une accentuation et la bosse (overshoot) avant une coupe, typiques de la G : environ −1,3 dB pour un plateau bas de +12 dB."],
-                ["Vintage", "Console Vintage : le manuel indique que « le Q varie automatiquement avec le gain sur toutes les bandes, en cloche comme en plateau » (plus de gain, plus de Q). Loi plus douce que la Crisp : 2,1 octaves à 3 dB, 1,7 à 9 dB, 1,4 à 18 dB (Q = 1).", "S'élargissent aussi aux petits gains : plateaux très progressifs et doux, qui retrouvent le Q réglé vers ±18 dB. Q = 2 donne le plateau résonant du bouton HI-Q de la console."]],
+                ["Vintage", "Console Vintage : le manuel indique que « le Q varie automatiquement avec le gain sur toutes les bandes, en cloche comme en plateau » (plus de gain, plus de Q). Loi plus douce que la Crisp : 2,1 octaves à 3 dB, 1,7 à 9 dB, 1,4 à 18 dB (Q = 1).", "S'élargissent aussi aux petits gains : plateaux très progressifs et doux, qui retrouvent le Q réglé vers ±18 dB. Q = 4,4 donne le plateau résonant du bouton HI-Q de la console."]],
                [24 * mm, (W - 24 * mm) * 0.58, (W - 24 * mm) * 0.42]))
 f.append(P("Ces caractères reproduisent la façon dont les deux consoles réagissent (largeur selon le gain, forme des plateaux), d'après les documentations des constructeurs et des émulations reconnues ; ce ne sont pas des mesures de consoles réelles. Ils changent les courbes ; la saturation est réglée à part avec COLOR (ci-dessous). Coupe-bas, coupe-haut, notch, passe-bande et tilt ne changent pas. Les plages de fréquences et de gain restent celles de QMix (les consoles vont de ±18 à ±20 dB environ, de 30 Hz à 17 kHz).", "small"))
 f.append(KeepTogether([img(flav, W * 0.92), P("Même réglage (plateau bas +8 dB à 90 Hz, −4 dB à 400 Hz, +4 dB à 3 kHz) en Clean, CRISP et Vintage.", "small")]))

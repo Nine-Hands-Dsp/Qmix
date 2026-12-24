@@ -836,6 +836,15 @@ void QmixProcessor::clearMidiFor (int pi)
     if (learnParam.load() == pi) learnParam = -1;
 }
 
+// plateaux, tilt et passe-bande d'avant 1.4.0 (voir plus bas)
+static void migrateShape (int type, float& q, float& slopePos)
+{
+    if (type == qmix::lowShelf || type == qmix::highShelf || type == qmix::tiltShelf)
+        q = jlimit (0.025f, 40.0f, (float) std::pow ((double) q, 1.0 / qmix::kShelfQExp));
+    if (type == qmix::lowShelf || type == qmix::highShelf || type == qmix::tiltShelf || type == qmix::bandPass) slopePos = 0.2f;
+    if (type == qmix::lowCut || type == qmix::highCut) slopePos = jmax (0.1f, slopePos);
+}
+
 //==============================================================================
 const std::vector<QmixProcessor::FactoryPreset>& QmixProcessor::factoryPresets()
 {
@@ -869,8 +878,9 @@ void QmixProcessor::loadFactoryPreset (int index)
         // valeurs d'usine écrites dans l'ancienne convention de Q (avant 1.3.0) : converties pour garder le même son
         setBandParam (b, "type", (float) x.type); setBandParam (b, "freq", x.freq);
         setBandParam (b, "gain", x.type == qmix::tiltShelf ? x.gain * 0.5f : x.gain);
-        setBandParam (b, "q", jmin (40.0f, x.q * 1.41421356f));
-        setBandParam (b, "slope", (float) qmix::slopePosFromDb (x.type == qmix::bell ? 12.0 : kOldSlopes[jlimit (0, 8, x.slope)]));
+        float q = jmin (40.0f, x.q * 1.41421356f), slope = (float) qmix::slopePosFromDb (x.type == qmix::bell ? 12.0 : kOldSlopes[jlimit (0, 8, x.slope)]);
+        migrateShape (x.type, q, slope);
+        setBandParam (b, "q", q); setBandParam (b, "slope", slope);
         setBandParam (b, "place", (float) x.place);
         setBandParam (b, "dyn", 1.0f); setBandParam (b, "thresh", (float) qmix::threshPosFromDb (x.thresh)); setBandParam (b, "range", x.dyn ? x.range : 0.0f);
         setBandParam (b, "dynauto", 1.0f); setBandParam (b, "attack", 0.5f); setBandParam (b, "release", 0.5f);
@@ -892,14 +902,14 @@ ValueTree QmixProcessor::savePresetTree() const
                 t.setProperty (wp->paramID, p->getValue(), nullptr);
     t.setProperty ("mode", phaseMode.load(), nullptr);
     t.setProperty ("flavour", analogFlavour.load(), nullptr);
-    t.setProperty ("qfmt", 3, nullptr);
+    t.setProperty ("qfmt", 4, nullptr);
     return t;
 }
 
 void QmixProcessor::loadPresetTree (const ValueTree& tIn, const String& name)
 {
     auto t = tIn.createCopy();
-    if ((int) t.getProperty ("qfmt", 1) < 3) migrateOldPreset (t, (int) t.getProperty ("qfmt", 1));
+    if ((int) t.getProperty ("qfmt", 1) < 4) migrateOldPreset (t, (int) t.getProperty ("qfmt", 1));
     for (auto* p : getParameters())
         if (auto* wp = dynamic_cast<AudioProcessorParameterWithID*> (p))
             if (t.hasProperty (wp->paramID))
@@ -914,7 +924,8 @@ void QmixProcessor::loadPresetTree (const ValueTree& tIn, const String& name)
 //==============================================================================
 //  Projets et presets des versions précédentes, convertis à l'ouverture pour garder le même son :
 //   - avant 1.3.0 (format 1) : Q affiché = Q classique, tilt à ±gain/2, 8 formes, pente des cloches sans effet ;
-//   - avant 1.3.1 (format 2) : pente en 9 crans (index), seuil en dB de −60 à 0.
+//   - avant 1.3.1 (format 2) : pente en 9 crans (index), seuil en dB de −60 à 0 ;
+//   - avant 1.4.0 (format 3) : Q des plateaux plus nerveux, pente sans effet sur plateaux et passe-bande, coupes >= 6 dB/oct.
 static void migrateBandValues (int fmt, int& type, float& q, float& gain, float& slopeIdx, float& thresh)
 {
     if (fmt < 2)
@@ -923,9 +934,12 @@ static void migrateBandValues (int fmt, int& type, float& q, float& gain, float&
         if (type == qmix::tiltShelf) gain *= 0.5f;
         if (type == qmix::bell) slopeIdx = 1.0f;
     }
-    // format < 3 : index de pente -> position ; seuil en dB -> position
-    slopeIdx = (float) qmix::slopePosFromDb (kOldSlopes[jlimit (0, 8, (int) std::round (slopeIdx))]);
-    thresh = (float) qmix::threshPosFromDb (thresh);
+    if (fmt < 3)                                                    // index de pente -> position ; seuil en dB -> position
+    {
+        slopeIdx = (float) qmix::slopePosFromDb (kOldSlopes[jlimit (0, 8, (int) std::round (slopeIdx))]);
+        thresh = (float) qmix::threshPosFromDb (thresh);
+    }
+    migrateShape (type, q, slopeIdx);
 }
 
 void QmixProcessor::migrateOldState (ValueTree& t, int fmt)
@@ -954,8 +968,8 @@ void QmixProcessor::migrateOldPreset (ValueTree& t, int fmt)
         int type = (int) std::round ((float) t[tid] * (fmt < 2 ? 7.0f : 9.0f));
         float q = P (b, "q")->convertFrom0to1 ((float) t.getProperty (qid, P (b, "q")->convertTo0to1 (1.0f)));
         float gain = P (b, "gain")->convertFrom0to1 ((float) t.getProperty (gid, 0.5f));
-        float slope = std::round ((float) t.getProperty (sid, 3.0f / 8.0f) * 8.0f);
-        float thresh = -60.0f + 60.0f * (float) t.getProperty (hid, 0.6f);
+        float slope = fmt < 3 ? std::round ((float) t.getProperty (sid, 3.0f / 8.0f) * 8.0f) : (float) t.getProperty (sid, 0.2f);
+        float thresh = fmt < 3 ? -60.0f + 60.0f * (float) t.getProperty (hid, 0.6f) : (float) t.getProperty (hid, 0.6666667f);
         migrateBandValues (fmt, type, q, gain, slope, thresh);
         t.setProperty (tid, P (b, "type")->convertTo0to1 ((float) type), nullptr);
         t.setProperty (qid, P (b, "q")->convertTo0to1 (q), nullptr);
@@ -985,7 +999,7 @@ void QmixProcessor::getStateInformation (MemoryBlock& dest)
             if (auto* wp = dynamic_cast<AudioProcessorParameterWithID*> (getParameters()[ccMap[c].load()]))
                 map << c << "=" << wp->paramID << ";";
     state.setProperty ("midiMap", map, nullptr);
-    state.setProperty ("qfmt", 3, nullptr);
+    state.setProperty ("qfmt", 4, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -995,7 +1009,7 @@ void QmixProcessor::setStateInformation (const void* data, int size)
     {
         auto t = ValueTree::fromXml (*xml);
         if (! t.isValid()) return;
-        if ((int) t.getProperty ("qfmt", 1) < 3) migrateOldState (t, (int) t.getProperty ("qfmt", 1));
+        if ((int) t.getProperty ("qfmt", 1) < 4) migrateOldState (t, (int) t.getProperty ("qfmt", 1));
         apvts.replaceState (t);
         uiSizeIdx    = (int) t.getProperty ("uiSize", -1);
         uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
