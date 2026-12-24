@@ -82,6 +82,7 @@ namespace QmixUi
         void paint (Graphics&) override;
         void resized() override;
         void mouseDown (const MouseEvent&) override;
+        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;   // molette sur la pente : réglage continu
         void tick();
         bool dynShown() const;
         bool wantsWidthChange() const { return dynShown() != layoutDyn; }
@@ -161,6 +162,9 @@ public:
     void showStatus (const juce::String& s);
     void showBandMenu (int band);
     void toggleDynamic (int band, bool currentlyOn);
+    juce::String slopeText (int band) const;
+    juce::String slopeShort (int band) const;
+    static juce::String slopeMenuText (int i);
     void showMainMenu();
     void showParamMidiMenu (juce::RangedAudioParameter* p, const juce::String& title);
     void showTypeMenu (int band);

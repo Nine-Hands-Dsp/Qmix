@@ -4,6 +4,40 @@
 using namespace juce;
 
 //==============================================================================
+
+static const double kOldSlopes[9] = { 6, 12, 18, 24, 30, 36, 48, 72, 96 };   // anciens crans de pente (formats 1 et 2)
+
+//------------------------------------------------------------------ textes des réglages (mêmes formats que l'affichage du plugin)
+static String qmix_slopeText (float pos)
+{
+    const double db = qmix::slopeDbFromPos (pos);
+    if (qmix::isBrickwall (db)) return "Brickwall";
+    const double r = std::round (db);
+    if (std::abs (db - r) < 0.05 && ((int) r % 6) == 0) return String ((int) r) + " dB/oct";
+    return String (db, 1) + " dB/oct";
+}
+static float qmix_slopeFromText (const String& t)
+{
+    if (t.trim().startsWithIgnoreCase ("brick")) return 1.0f;
+    return (float) qmix::slopePosFromDb (t.getDoubleValue());
+}
+static String qmix_threshText (float pos)
+{
+    if (qmix::threshIsAuto (pos)) return "Auto";
+    return String (qmix::threshDbFromPos (pos), 1) + " dB";
+}
+static float qmix_threshFromText (const String& t)
+{
+    if (t.trim().startsWithIgnoreCase ("auto")) return 1.0f;
+    return (float) qmix::threshPosFromDb (t.getDoubleValue());
+}
+static String qmix_pctText (float v)
+{
+    const double p = v * 100.0;
+    if (p >= 99.995) return "100%";
+    return String (p, p < 10.0 ? 2 : 1) + "%";
+}
+
 static NormalisableRange<float> logRange (float lo, float hi)
 {
     return NormalisableRange<float> (lo, hi,
@@ -22,7 +56,6 @@ AudioProcessorValueTreeState::ParameterLayout QmixProcessor::createLayout()
     AudioProcessorValueTreeState::ParameterLayout l;
     StringArray types, slopes, places;
     for (int t = 0; t < qmix::numTypes; ++t) types.add (qmix::typeName (t));
-    for (int s = 0; s < qmix::kNumSlopes; ++s) slopes.add (String (qmix::slopeDb (s)) + " dB/oct");
     for (int p = 0; p < qmix::numPlacements; ++p) places.add (qmix::placementName (p));
     const auto dB = AudioParameterFloatAttributes().withLabel ("dB");
 
@@ -43,10 +76,19 @@ AudioProcessorValueTreeState::ParameterLayout QmixProcessor::createLayout()
                                                               AudioParameterFloatAttributes().withStringFromValueFunction (hzText)));
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "gain"), 1 }, n + "Gain", NormalisableRange<float> (-30.0f, 30.0f, 0.01f), 0.0f, dB));
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "q"), 1 }, n + "Q", logRange (0.025f, 40.0f), 1.0f));
-        grp->addChild (std::make_unique<AudioParameterChoice> (ParameterID { bandId (b, "slope"), 1 }, n + "Slope", slopes, 1));
+        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "slope"), 1 }, n + "Slope", NormalisableRange<float> (0.0f, 1.0f), 0.2f,
+                                                              AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return qmix_slopeText (v); })
+                                                                                             .withValueFromStringFunction ([] (const String& t) { return qmix_slopeFromText (t); })));
         grp->addChild (std::make_unique<AudioParameterChoice> (ParameterID { bandId (b, "place"), 1 }, n + "Stereo Placement", places, 0));
         grp->addChild (std::make_unique<AudioParameterBool> (ParameterID { bandId (b, "dyn"), 1 }, n + "Dynamic", true));
-        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "thresh"), 1 }, n + "Threshold", NormalisableRange<float> (-60.0f, 0.0f, 0.1f), -24.0f, dB));
+        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "thresh"), 1 }, n + "Threshold", NormalisableRange<float> (0.0f, 1.0f), 0.6666667f,
+                                                              AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return qmix_threshText (v); })
+                                                                                             .withValueFromStringFunction ([] (const String& t) { return qmix_threshFromText (t); })));
+        grp->addChild (std::make_unique<AudioParameterChoice> (ParameterID { bandId (b, "dynauto"), 1 }, n + "Dynamics Auto", StringArray { "Dynamics Auto", "Dynamics Manual" }, 1));
+        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "attack"), 1 }, n + "Attack", NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+                                                              AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return qmix_pctText (v); })));
+        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "release"), 1 }, n + "Release", NormalisableRange<float> (0.0f, 1.0f), 0.5f,
+                                                              AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return qmix_pctText (v); })));
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "range"), 1 }, n + "Dynamic Range", NormalisableRange<float> (-30.0f, 30.0f, 0.01f), 0.0f, dB));
         l.add (std::move (grp));
     }
@@ -194,6 +236,9 @@ QmixProcessor::QmixProcessor()
         p.dyn    = apvts.getRawParameterValue (bandId (b, "dyn"));
         p.thresh = apvts.getRawParameterValue (bandId (b, "thresh"));
         p.range  = apvts.getRawParameterValue (bandId (b, "range"));
+        p.dynauto = apvts.getRawParameterValue (bandId (b, "dynauto"));
+        p.attack  = apvts.getRawParameterValue (bandId (b, "attack"));
+        p.release = apvts.getRawParameterValue (bandId (b, "release"));
         dynDb[b] = 0.0f;
     }
     outParam   = apvts.getRawParameterValue ("output");
@@ -262,9 +307,11 @@ QmixProcessor::BandValues QmixProcessor::bandValues (int b) const
     const auto& p = bandParam[b];
     BandValues v;
     v.used = p.used->load() > 0.5f; v.on = p.on->load() > 0.5f; v.dyn = p.dyn->load() > 0.5f;
-    v.type = (int) p.type->load(); v.slope = (int) p.slope->load(); v.place = (int) p.place->load();
+    v.type = (int) p.type->load(); v.slopePos = p.slope->load(); v.slope = (float) qmix::slopeDbFromPos (v.slopePos); v.place = (int) p.place->load();
     v.freq = p.freq->load(); v.gain = p.gain->load(); v.q = p.q->load();
-    v.thresh = p.thresh->load(); v.range = p.range->load();
+    v.threshPos = p.thresh->load(); v.thresh = (float) qmix::threshDbFromPos (v.threshPos); v.range = p.range->load();
+    v.threshAuto = qmix::threshIsAuto (v.threshPos) || p.dynauto->load() < 0.5f;
+    v.attack = p.attack->load(); v.release = p.release->load();
     return v;
 }
 
@@ -277,7 +324,7 @@ void QmixProcessor::setBandParam (int band, const char* what, float realValue)
 
 int QmixProcessor::createBand (float freq, float gain, int type)
 {
-    static const char* ids[] = { "type", "freq", "gain", "q", "slope", "place", "on", "dyn", "thresh", "range" };
+    static const char* ids[] = { "type", "freq", "gain", "q", "slope", "place", "on", "dyn", "thresh", "range", "dynauto", "attack", "release" };
     for (int b = 0; b < qmix::kNumBands; ++b)
         if (bandParam[b].used->load() < 0.5f)
         {
@@ -286,12 +333,15 @@ int QmixProcessor::createBand (float freq, float gain, int type)
             setBandParam (b, "freq", freq);
             setBandParam (b, "gain", qmix::hasGain (type) ? gain : 0.0f);
             setBandParam (b, "q", 1.0f);                       // Q = 1 : cloche d'une octave, coupe Butterworth
-            setBandParam (b, "slope", 1.0f);                   // 12 dB/oct
+            setBandParam (b, "slope", 0.2f);                   // 12 dB/oct
             setBandParam (b, "place", 0.0f);
             setBandParam (b, "on", 1.0f);
             setBandParam (b, "dyn", 1.0f);                     // dynamique prête, sans effet tant que RANGE = 0
-            setBandParam (b, "thresh", -24.0f);
+            setBandParam (b, "thresh", 0.6666667f);            // -20 dB
             setBandParam (b, "range", 0.0f);
+            setBandParam (b, "dynauto", 1.0f);
+            setBandParam (b, "attack", 0.5f);
+            setBandParam (b, "release", 0.5f);
             setBandParam (b, "used", 1.0f);
             for (auto* id : ids) if (auto* p = apvts.getParameter (bandId (b, id))) p->endChangeGesture();
             return b;
@@ -417,10 +467,15 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
         const int type  = (int) p.type->load();
         const bool isDyn = qmix::dynActive (p.dyn->load() > 0.5f, type, p.range->load());
         const bool active = p.used->load() > 0.5f && p.on->load() > 0.5f && (! dynamicOnly || isDyn);
-        const int slope = (int) p.slope->load();
+        const double slopeDb = qmix::slopeDbFromPos (p.slope->load());
+        const int slope = qmix::slopeKey (type, slopeDb);
         const int place = R != nullptr ? (int) p.place->load() : 0;
         const double tf = (double) p.freq->load(), tg = (double) p.gain->load() * scale, tq = (double) p.q->load();
-        const double thr = (double) p.thresh->load(), rng = (double) p.range->load() * scale;
+        const double thrPos = (double) p.thresh->load(), rng = (double) p.range->load() * scale;
+        const bool autoThr = qmix::threshIsAuto (thrPos) || p.dynauto->load() < 0.5f;
+        // attaque / relâchement : 50 % = 4 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
+        const double atkB = 1.0 - std::exp (-1.0 / (0.004 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
+        const double relB = 1.0 - std::exp (-1.0 / (0.120 * std::pow (4.0, (p.release->load() - 0.5) * 2.0) * sr));
 
         if (! active && d.amt < 1.0e-5)
         {
@@ -454,6 +509,7 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
             if (std::abs (d.sFreq / tf - 1.0) < 1.0e-5) d.sFreq = tf;             // arrivée exacte : plus aucun recalcul
             if (std::abs (d.sQ / tq - 1.0) < 1.0e-5) d.sQ = tq;
             if (std::abs (d.sGain - tg) < 1.0e-4) d.sGain = tg;
+            const bool slopeMoved = std::abs (slopeDb - d.dSlope) > 1.0e-4;
 
             // bande dynamique : niveau dans la bande -> gain ajouté (2:1 au-dessus du seuil, genou doux de 6 dB, jusqu'à RANGE)
             double dyn = 0.0;
@@ -473,10 +529,14 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
                                           if (R != nullptr) x = jmax (x, std::abs (d.det.tick (R[i], d.detSt[1])));
                                           break;
                     }
-                    env += (x - env) * (x > env ? atk : rel);
+                    env += (x - env) * (x > env ? atkB : relB);
                 }
                 d.env = env;
-                const double over = 20.0 * std::log10 (env + 1.0e-9) - thr;
+                const double envDb = 20.0 * std::log10 (env + 1.0e-9);
+                // seuil automatique : suit le niveau moyen de la bande (1 s), seules les pointes déclenchent
+                d.avgDb += (envDb - d.avgDb) * (1.0 - std::exp (-(double) len / (1.0 * sr)));
+                const double thr = autoThr ? d.avgDb - 2.3 : qmix::threshDbFromPos (thrPos);
+                const double over = envDb - thr;
                 constexpr double knee = 6.0;
                 const double o = over <= -knee * 0.5 ? 0.0 : over >= knee * 0.5 ? over : (over + knee * 0.5) * (over + knee * 0.5) / (2.0 * knee);
                 dyn = jlimit (-std::abs (rng), std::abs (rng), (rng >= 0 ? 1.0 : -1.0) * o * 0.5);
@@ -490,7 +550,7 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
             const double gNow = gainType ? (d.sGain + dyn) * d.amt : d.sGain;
             bool ramp = false;
             ++d.sinceSelect;
-            if (d.dFreq < 0 || d.sFreq != d.dFreq || std::abs (gNow - d.dGain) > 0.002 || d.sQ != d.dQ)
+            if (d.dFreq < 0 || d.sFreq != d.dFreq || std::abs (gNow - d.dGain) > 0.002 || d.sQ != d.dQ || slopeMoved)
             {
                 // Analog : le choix de la meilleure façon d'apparier chaque section (coûteux) n'est refait que si la
                 // bande a nettement bougé, et au plus toutes les 20 ms ; entre deux, la même façon est réutilisée.
@@ -498,11 +558,11 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
                                    || std::abs (std::log (d.sQ / d.kQ)) > 0.15;
                 const bool reselect = d.kFreq < 0 || (moved && d.sinceSelect >= selectEvery);
                 if (reselect) { d.kFreq = d.sFreq; d.kGain = gNow; d.kQ = d.sQ; d.sinceSelect = 0; }
-                const auto des = qmix::design (d.lastType, d.sFreq, gNow, d.sQ, d.lastSlope, sr, designMode, d.kinds, ! reselect, flavour);
+                const auto des = qmix::design (d.lastType, d.sFreq, gNow, d.sQ, slopeDb, sr, designMode, d.kinds, ! reselect, flavour);
                 ramp = ! justReset && d.n == des.n && d.dFreq >= 0;
                 for (int s = 0; s < des.n; ++s) { d.cPrev[s] = d.c[s]; d.c[s].from (des.s[s]); }
                 d.n = des.n;
-                d.dFreq = d.sFreq; d.dGain = gNow; d.dQ = d.sQ;
+                d.dFreq = d.sFreq; d.dGain = gNow; d.dQ = d.sQ; d.dSlope = slopeDb;
             }
             const double wet0 = gainType ? 1.0 : (justReset ? 0.0 : amtPrev), wet1 = gainType ? 1.0 : d.amt;
 
@@ -806,8 +866,10 @@ void QmixProcessor::loadFactoryPreset (int index)
         setBandParam (b, "type", (float) x.type); setBandParam (b, "freq", x.freq);
         setBandParam (b, "gain", x.type == qmix::tiltShelf ? x.gain * 0.5f : x.gain);
         setBandParam (b, "q", jmin (40.0f, x.q * 1.41421356f));
-        setBandParam (b, "slope", x.type == qmix::bell ? 1.0f : (float) x.slope); setBandParam (b, "place", (float) x.place);
-        setBandParam (b, "dyn", 1.0f); setBandParam (b, "thresh", x.thresh); setBandParam (b, "range", x.dyn ? x.range : 0.0f);
+        setBandParam (b, "slope", (float) qmix::slopePosFromDb (x.type == qmix::bell ? 12.0 : kOldSlopes[jlimit (0, 8, x.slope)]));
+        setBandParam (b, "place", (float) x.place);
+        setBandParam (b, "dyn", 1.0f); setBandParam (b, "thresh", (float) qmix::threshPosFromDb (x.thresh)); setBandParam (b, "range", x.dyn ? x.range : 0.0f);
+        setBandParam (b, "dynauto", 1.0f); setBandParam (b, "attack", 0.5f); setBandParam (b, "release", 0.5f);
         setBandParam (b, "on", 1.0f); setBandParam (b, "used", 1.0f);
         ++b;
     }
@@ -826,14 +888,14 @@ ValueTree QmixProcessor::savePresetTree() const
                 t.setProperty (wp->paramID, p->getValue(), nullptr);
     t.setProperty ("mode", phaseMode.load(), nullptr);
     t.setProperty ("flavour", analogFlavour.load(), nullptr);
-    t.setProperty ("qfmt", 2, nullptr);
+    t.setProperty ("qfmt", 3, nullptr);
     return t;
 }
 
 void QmixProcessor::loadPresetTree (const ValueTree& tIn, const String& name)
 {
     auto t = tIn.createCopy();
-    if (! t.hasProperty ("qfmt")) migrateOldPreset (t);
+    if ((int) t.getProperty ("qfmt", 1) < 3) migrateOldPreset (t, (int) t.getProperty ("qfmt", 1));
     for (auto* p : getParameters())
         if (auto* wp = dynamic_cast<AudioProcessorParameterWithID*> (p))
             if (t.hasProperty (wp->paramID))
@@ -846,44 +908,56 @@ void QmixProcessor::loadPresetTree (const ValueTree& tIn, const String& name)
 }
 
 //==============================================================================
-//  Projets et presets d'avant 1.3.0 : ancienne convention de Q (Q affiché = Q classique), tilt à ±gain/2,
-//  8 formes, dynamique activée par le seul bouton DYN. Convertis à l'ouverture pour garder le même son.
-static void migrateBand (std::function<float (const String&, float)> get, std::function<void (const String&, float)> set, int b)
+//  Projets et presets des versions précédentes, convertis à l'ouverture pour garder le même son :
+//   - avant 1.3.0 (format 1) : Q affiché = Q classique, tilt à ±gain/2, 8 formes, pente des cloches sans effet ;
+//   - avant 1.3.1 (format 2) : pente en 9 crans (index), seuil en dB de −60 à 0.
+static void migrateBandValues (int fmt, int& type, float& q, float& gain, float& slopeIdx, float& thresh)
 {
-    auto id = [b] (const char* w) { return QmixProcessor::bandId (b, w); };
-    const int type = (int) std::round (get (id ("type"), 0.0f));
-    set (id ("q"), jlimit (0.025f, 40.0f, get (id ("q"), 1.0f) * 1.41421356f));
-    if (type == qmix::tiltShelf) set (id ("gain"), get (id ("gain"), 0.0f) * 0.5f);
-    if (type == qmix::bell) set (id ("slope"), 1.0f);
+    if (fmt < 2)
+    {
+        q = jlimit (0.025f, 40.0f, q * 1.41421356f);
+        if (type == qmix::tiltShelf) gain *= 0.5f;
+        if (type == qmix::bell) slopeIdx = 1.0f;
+    }
+    // format < 3 : index de pente -> position ; seuil en dB -> position
+    slopeIdx = (float) qmix::slopePosFromDb (kOldSlopes[jlimit (0, 8, (int) std::round (slopeIdx))]);
+    thresh = (float) qmix::threshPosFromDb (thresh);
 }
 
-void QmixProcessor::migrateOldState (ValueTree& t)
+void QmixProcessor::migrateOldState (ValueTree& t, int fmt)
 {
     auto find = [&t] (const String& pid) { for (auto c : t) if (c.hasType ("PARAM") && c["id"].toString() == pid) return c; return ValueTree(); };
     auto get = [&] (const String& pid, float def) { auto c = find (pid); return c.isValid() ? (float) c["value"] : def; };
     auto set = [&] (const String& pid, float v) { auto c = find (pid); if (c.isValid()) c.setProperty ("value", v, nullptr); };
-    for (int b = 0; b < qmix::kNumBands; ++b) migrateBand (get, set, b);
-}
-
-void QmixProcessor::migrateOldPreset (ValueTree& t)
-{
-    // presets utilisateur : valeurs normalisées (0..1) ; l'ancienne liste avait 8 formes
-    auto norm = [this] (const String& pid) { return apvts.getParameter (pid); };
-    auto get = [&] (const String& pid, float def) -> float
-    {
-        if (! t.hasProperty (pid)) return def;
-        const float v = (float) t[pid];
-        if (pid.endsWith ("_type")) return std::round (v * 7.0f);
-        if (auto* p = norm (pid)) return p->convertFrom0to1 (v);
-        return def;
-    };
-    auto set = [&] (const String& pid, float real) { if (auto* p = norm (pid)) t.setProperty (pid, p->convertTo0to1 (real), nullptr); };
     for (int b = 0; b < qmix::kNumBands; ++b)
     {
-        const auto tid = bandId (b, "type");
-        const float oldType = get (tid, 0.0f);
-        migrateBand (get, set, b);
-        if (t.hasProperty (tid)) set (tid, oldType);
+        int type = (int) std::round (get (bandId (b, "type"), 0.0f));
+        float q = get (bandId (b, "q"), 1.0f), gain = get (bandId (b, "gain"), 0.0f);
+        float slope = get (bandId (b, "slope"), 3.0f), thresh = get (bandId (b, "thresh"), -24.0f);
+        migrateBandValues (fmt, type, q, gain, slope, thresh);
+        set (bandId (b, "q"), q); set (bandId (b, "gain"), gain); set (bandId (b, "slope"), slope); set (bandId (b, "thresh"), thresh);
+    }
+}
+
+void QmixProcessor::migrateOldPreset (ValueTree& t, int fmt)
+{
+    // presets utilisateur : valeurs normalisées (0..1)
+    auto P = [this] (int b, const char* w) { return apvts.getParameter (bandId (b, w)); };
+    for (int b = 0; b < qmix::kNumBands; ++b)
+    {
+        const auto tid = bandId (b, "type"), qid = bandId (b, "q"), gid = bandId (b, "gain"), sid = bandId (b, "slope"), hid = bandId (b, "thresh");
+        if (! t.hasProperty (tid)) continue;
+        int type = (int) std::round ((float) t[tid] * (fmt < 2 ? 7.0f : 9.0f));
+        float q = P (b, "q")->convertFrom0to1 ((float) t.getProperty (qid, P (b, "q")->convertTo0to1 (1.0f)));
+        float gain = P (b, "gain")->convertFrom0to1 ((float) t.getProperty (gid, 0.5f));
+        float slope = std::round ((float) t.getProperty (sid, 3.0f / 8.0f) * 8.0f);
+        float thresh = -60.0f + 60.0f * (float) t.getProperty (hid, 0.6f);
+        migrateBandValues (fmt, type, q, gain, slope, thresh);
+        t.setProperty (tid, P (b, "type")->convertTo0to1 ((float) type), nullptr);
+        t.setProperty (qid, P (b, "q")->convertTo0to1 (q), nullptr);
+        t.setProperty (gid, P (b, "gain")->convertTo0to1 (gain), nullptr);
+        t.setProperty (sid, slope, nullptr);
+        t.setProperty (hid, thresh, nullptr);
     }
 }
 
@@ -907,7 +981,7 @@ void QmixProcessor::getStateInformation (MemoryBlock& dest)
             if (auto* wp = dynamic_cast<AudioProcessorParameterWithID*> (getParameters()[ccMap[c].load()]))
                 map << c << "=" << wp->paramID << ";";
     state.setProperty ("midiMap", map, nullptr);
-    state.setProperty ("qfmt", 2, nullptr);
+    state.setProperty ("qfmt", 3, nullptr);
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -917,7 +991,7 @@ void QmixProcessor::setStateInformation (const void* data, int size)
     {
         auto t = ValueTree::fromXml (*xml);
         if (! t.isValid()) return;
-        if (! t.hasProperty ("qfmt")) migrateOldState (t);
+        if ((int) t.getProperty ("qfmt", 1) < 3) migrateOldState (t, (int) t.getProperty ("qfmt", 1));
         apvts.replaceState (t);
         uiSizeIdx    = (int) t.getProperty ("uiSize", -1);
         uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)

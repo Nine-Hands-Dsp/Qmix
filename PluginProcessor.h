@@ -49,7 +49,8 @@ public:
     struct BandParams
     {
         std::atomic<float>* used = nullptr, *on = nullptr, *type = nullptr, *freq = nullptr, *gain = nullptr,
-                          *q = nullptr, *slope = nullptr, *place = nullptr, *dyn = nullptr, *thresh = nullptr, *range = nullptr;
+                          *q = nullptr, *slope = nullptr, *place = nullptr, *dyn = nullptr, *thresh = nullptr, *range = nullptr,
+                          *dynauto = nullptr, *attack = nullptr, *release = nullptr;
     };
     BandParams bandParam[qmix::kNumBands];
     std::atomic<float>* outParam = nullptr, *powerParam = nullptr, *scaleParam = nullptr, *colorParam = nullptr;
@@ -58,8 +59,9 @@ public:
     // valeur réelle d'une bande (lue par l'interface)
     struct BandValues
     {
-        bool used = false, on = true, dyn = false; int type = 0, slope = 3, place = 0;
-        float freq = 1000, gain = 0, q = 1, thresh = -24, range = -6;
+        bool used = false, on = true, dyn = false, threshAuto = false; int type = 0, place = 0;
+        float slope = 12, slopePos = 0.2f;                // pente en dB/oct (position 0..1 du réglage)
+        float freq = 1000, gain = 0, q = 1, thresh = -20, threshPos = 0.6666667f, range = 0, attack = 0.5f, release = 0.5f;
     };
     BandValues bandValues (int b) const;
     void setBandParam (int band, const char* what, float realValue);       // thread de messages uniquement
@@ -105,8 +107,8 @@ public:
     void loadFactoryPreset (int index);
     juce::ValueTree savePresetTree() const;
     void loadPresetTree (const juce::ValueTree& t, const juce::String& name);
-    void migrateOldState (juce::ValueTree& t);
-    void migrateOldPreset (juce::ValueTree& t);
+    void migrateOldState (juce::ValueTree& t, int fmt);
+    void migrateOldPreset (juce::ValueTree& t, int fmt);
 
     //------------------------------------------------------------------ MIDI Learn (aucun CC par défaut)
     static constexpr int kMaxParams = 320;
@@ -132,7 +134,8 @@ private:
         qmix::SvfState st[2][qmix::kMaxSections];
         int lastType = -1, lastSlope = -1, lastMode = -1;
         double sFreq = 1000, sGain = 0, sQ = 1, amt = 0;   // valeurs lissées
-        double dFreq = -1, dGain = 0, dQ = 0, dAmt = -1;   // valeurs de la dernière conception
+        double dFreq = -1, dGain = 0, dQ = 0, dAmt = -1, dSlope = -1;   // valeurs de la dernière conception
+        double avgDb = -60.0;                              // niveau moyen de la bande (seuil automatique)
         int kinds[qmix::kMaxSections];                     // Analog : façon d'apparier chaque section (choix réutilisé)
         double kFreq = -1, kGain = 0, kQ = 0;              // valeurs du dernier choix
         bool primed = false;

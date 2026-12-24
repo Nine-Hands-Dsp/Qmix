@@ -1,5 +1,10 @@
 # QMix - historique des modifications
 
+## 1.3.1 (24 déc. 2026)
+- Pente continue : de 0 à 96 dB/oct puis Brickwall, réglable finement (molette sur la puce de pente, Maj pour un réglage fin) ; le menu garde les valeurs classiques. Les cloches suivent la pente pas à pas, les coupes aussi.
+- Dynamique : seuil de −90 dB à 0 dB avec position Auto tout en haut (seuil par défaut : −20 dB), nouveaux réglages Dynamics Auto, Attack et Release (automatisables), et menu Dynamics dans le clic droit d'une bande (seuil automatique, attaque et relâchement rapides / auto / lents).
+- Projets et presets des versions précédentes : pente et seuil convertis à l'ouverture.
+
 ## 1.3.0 (24 déc. 2026)
 - Q : nouvelle échelle. Q = 1 donne une cloche d'une octave, une coupe sans bosse (Butterworth) et un plateau sans dépassement ; les valeurs de Q d'une cloche, d'un plateau, d'une coupe, d'un notch et d'un passe-bande ont maintenant le même sens que sur les égaliseurs de mixage courants.
 - Tilt Shelf : le gain s'applique entièrement de chaque côté (−gain dans le grave, +gain dans l'aigu), avec une bascule plus douce.

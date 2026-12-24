@@ -23,7 +23,7 @@
 namespace qmix
 {
     constexpr int kNumBands    = 24;
-    constexpr int kMaxSections = 16;         // cloche à pente maximale : 2 plateaux d'ordre 14 = 14 sections du 2e ordre
+    constexpr int kMaxSections = 32;         // cloche à pente maximale : cloche + 2 paires de plateaux (ordres 13 et 14)
     constexpr double kPi = 3.14159265358979323846;
 
     enum BandType { bell = 0, lowShelf, highShelf, lowCut, highCut, notch, bandPass, tiltShelf, flatTilt, allPass, numTypes };
@@ -44,8 +44,46 @@ namespace qmix
     // bande dynamique en service : dynamique activée ET plage non nulle (une plage de 0 dB laisse la bande statique)
     inline bool dynActive (bool dyn, int t, double range) { return dyn && canBeDynamic (t) && std::abs (range) > 0.005; }
 
-    constexpr int kNumSlopes = 9;
-    inline int slopeDb (int i) { static const int s[kNumSlopes] = { 6, 12, 18, 24, 30, 36, 48, 72, 96 }; return s[std::clamp (i, 0, kNumSlopes - 1)]; }
+    // Pente continue : position 0..1 -> dB/oct (0 à 36 dB/oct sur 0..60 %, 36 à 48 sur 60..70 %, 48 à 96 sur 70..90 %,
+    // puis « Brickwall »). Valeurs classiques au menu.
+    constexpr double kBrickwall = 120.0;
+    constexpr int kNumSlopes = 10;
+    inline double slopeDbFromPos (double p)
+    {
+        p = std::clamp (p, 0.0, 1.0);
+        if (p > 0.905) return kBrickwall;
+        if (p <= 0.6) return 60.0 * p;
+        if (p <= 0.7) return 36.0 + 120.0 * (p - 0.6);
+        return std::min (96.0, 48.0 + 240.0 * (p - 0.7));
+    }
+    inline double slopePosFromDb (double db)
+    {
+        if (db >= kBrickwall - 1.0e-6) return 1.0;
+        db = std::clamp (db, 0.0, 96.0);
+        if (db <= 36.0) return db / 60.0;
+        if (db <= 48.0) return 0.6 + (db - 36.0) / 120.0;
+        return 0.7 + (db - 48.0) / 240.0;
+    }
+    inline double slopeMenuDb (int i) { static const double s[kNumSlopes] = { 6, 12, 18, 24, 30, 36, 48, 72, 96, kBrickwall }; return s[std::clamp (i, 0, kNumSlopes - 1)]; }
+    inline bool isBrickwall (double db) { return db >= kBrickwall - 1.0e-6; }
+
+    // Seuil de la dynamique : position 0..1 -> dB (−90 à −72 sur 0..10 %, −72 à −48 sur 10..20 %, −48 à 0 au-delà) ;
+    // tout en haut : seuil automatique.
+    inline bool threshIsAuto (double p) { return p >= 0.995; }
+    inline double threshDbFromPos (double p)
+    {
+        p = std::clamp (p, 0.0, 1.0);
+        if (p <= 0.1) return -90.0 + 180.0 * p;
+        if (p <= 0.2) return -72.0 + 240.0 * (p - 0.1);
+        return std::min (-0.6, -48.0 + 60.0 * (p - 0.2));
+    }
+    inline double threshPosFromDb (double db)
+    {
+        db = std::clamp (db, -90.0, -0.6);
+        if (db <= -72.0) return (db + 90.0) / 180.0;
+        if (db <= -48.0) return 0.1 + (db + 72.0) / 240.0;
+        return 0.2 + (db + 48.0) / 60.0;
+    }
 
     enum Placement { stereo = 0, left, right, mid, side, numPlacements };
     inline const char* placementName (int p) { static const char* n[numPlacements] = { "Stereo", "Left", "Right", "Mid", "Side" }; return n[std::clamp (p, 0, numPlacements - 1)]; }
@@ -125,15 +163,40 @@ namespace qmix
         }
     }
 
-    // ordre des flancs d'une cloche selon la pente (mesuré : 18 dB/oct ≈ ordre 3 … 96 dB/oct ≈ ordre 14)
-    inline int bellOrder (int slopeIdx)
+    // Cloche à pente > 12 dB/oct : cloche classique (part 1 − a du gain) + flancs raides (part a), ces derniers
+    // faits de plateaux de Butterworth d'ordre n (non entier : deux ordres voisins se partagent le gain).
+    inline void bellSteepParams (double slopeDb, double& a, double& n)
     {
-        static const int o[kNumSlopes] = { 0, 0, 3, 4, 4, 5, 7, 11, 14 };
-        return o[std::clamp (slopeIdx, 0, kNumSlopes - 1)];
+        static const double S[] = { 12, 15, 16.9, 18.8, 20.6, 22.5, 24.4, 26.2, 30, 33.8, 39, 42.8, 46.5, 52.5, 60, 67.5, 75, 82.5, 90, 96, 120 };
+        static const double A[] = { 0, 0.136, 0.241, 0.362, 0.481, 0.62, 0.72, 0.86, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+        static const double N[] = { 3, 3, 3, 3, 3.12, 3.3, 3.7, 4.0, 4.3, 4.9, 5.3, 5.8, 6.2, 7.1, 8.09, 8.9, 10.07, 11.06, 11.95, 12.3, 13.0 };
+        constexpr int M = (int) (sizeof (S) / sizeof (S[0]));
+        slopeDb = std::clamp (slopeDb, S[0], S[M - 1]);
+        int i = 0; while (i < M - 2 && slopeDb > S[i + 1]) ++i;
+        const double t = (slopeDb - S[i]) / (S[i + 1] - S[i]);
+        a = A[i] + t * (A[i + 1] - A[i]); n = N[i] + t * (N[i + 1] - N[i]);
+    }
+
+    // clé de structure (nombre et nature des sections) : tant qu'elle ne change pas, les coefficients glissent sans coupure
+    inline int slopeKey (int type, double slopeDb)
+    {
+        if (type == 0 /*bell*/)
+        {
+            if (slopeDb <= 12.0 + 1.0e-3) return 0;
+            double a, n; bellSteepParams (slopeDb, a, n);
+            return 100 + (int) std::floor (n);
+        }
+        if (type == 3 || type == 4 /*cuts*/)
+        {
+            const double s = isBrickwall (slopeDb) ? kBrickwall : std::max (6.0, slopeDb);
+            const int k = (int) std::floor (s / 6.0 + 1.0e-9);
+            return k * 2 + ((s - 6.0 * k) > 1.0e-3 ? 1 : 0);
+        }
+        return 0;
     }
 
     // Conception analogique d'une bande : fréquence (Hz), gain (dB), Q affiché, type, pente (index)
-    inline Design designAnalog (int type, double hz, double db, double qShown, int slopeIdx)
+    inline Design designAnalog (int type, double hz, double db, double qShown, double slopeDb)
     {
         Design d;
         qShown = std::clamp (qShown, 0.025, 40.0);
@@ -152,17 +215,24 @@ namespace qmix
         {
             case bell:
             {
-                const int n = bellOrder (slopeIdx);
-                if (n == 0 || std::abs (db) < 1.0e-6)
+                if (slopeDb <= 12.0 + 1.0e-3 || std::abs (db) < 1.0e-6)
                 {
                     add2 (hz, 1.0 / (q * A), 1.0, (1.0 / (q * A)) * (A * A - 1.0), 0.0);
                     break;
                 }
-                // flancs raides : deux plateaux de Butterworth aux bords de la bande (bords d'une cloche classique de même Q)
+                double a, n; bellSteepParams (slopeDb, a, n);
+                // part classique (toujours présente, éventuellement à 0 dB : la structure reste la même)
+                const double Ab = std::pow (10.0, db * (1.0 - a) / 40.0);
+                add2 (hz, 1.0 / (q * Ab), 1.0, (1.0 / (q * Ab)) * (Ab * Ab - 1.0), 0.0);
+                // flancs raides : plateaux de Butterworth aux bords de la bande (bords d'une cloche classique de même Q)
                 const double h = 0.5 / q, r = std::sqrt (1.0 + h * h);
-                const double G = A * A;
-                addButterShelf (d, hz * (r - h), G, n);
-                addButterShelf (d, hz * (r + h), 1.0 / G, n);
+                const int lo = (int) std::floor (n); const double fr = n - lo;
+                for (int j = 0; j < 2; ++j)
+                {
+                    const double G = std::pow (10.0, db * a * (j == 0 ? 1.0 - fr : fr) / 20.0);
+                    addButterShelf (d, hz * (r - h), G, lo + j);
+                    addButterShelf (d, hz * (r + h), 1.0 / G, lo + j);
+                }
                 break;
             }
             case lowShelf:  add2 (hz / std::sqrt (A), 1.0 / q, 1.0, (1.0 / q) * (A - 1.0), A * A - 1.0); break;
@@ -191,7 +261,9 @@ namespace qmix
             case highCut:
             {
                 const bool hp = type == lowCut;
-                const int order = slopeDb (slopeIdx) / 6;
+                const double sl = isBrickwall (slopeDb) ? kBrickwall : std::max (6.0, slopeDb);
+                const int order = (int) std::floor (sl / 6.0 + 1.0e-9);
+                const double frac = (sl - 6.0 * order) / 6.0;
                 const double res = q / 0.70710678118654752;         // Q affiché = 1 : Butterworth pur
                 if (order & 1)
                 {
@@ -208,6 +280,18 @@ namespace qmix
                     const double k = 1.0 / qs;
                     if (hp) add2 (hz, k, 1.0, -k, -1.0);
                     else    add2 (hz, k, 0.0, 0.0, 1.0);
+                }
+                // pente intermédiaire : la fraction d'ordre ajoute frac × 6 dB/oct sur les cinq octaves après la coupure
+                if (frac > 1.0e-3)
+                {
+                    const double hstep = std::pow (10.0, -6.0 * frac / 20.0);
+                    for (int i = 0; i < 5; ++i)
+                    {
+                        const double fc = hp ? hz * std::pow (2.0, -(i + 0.5)) : hz * std::pow (2.0, i + 0.5);
+                        auto& s = d.s[d.n++]; s.firstOrder = true;
+                        if (hp) { s.fn = fc / std::sqrt (hstep); s.m0 = 1.0; s.m2 = hstep - 1.0; }
+                        else    { s.fn = fc * std::sqrt (hstep); s.m0 = hstep; s.m2 = 1.0 - hstep; }
+                    }
                 }
                 break;
             }
@@ -447,10 +531,10 @@ namespace qmix
     }
 
     // conception numérique complète selon le mode (en phase linéaire : sections appariées, pour l'affichage d'appoint)
-    inline Design design (int type, double hz, double db, double q, int slopeIdx, double fs, int mode = zeroLatency, int* kinds = nullptr, bool reuse = false, int flavour = flavourClean)
+    inline Design design (int type, double hz, double db, double q, double slopeDb, double fs, int mode = zeroLatency, int* kinds = nullptr, bool reuse = false, int flavour = flavourClean)
     {
         if (mode == analog) q = flavourQ (flavour, type, q, db);
-        auto d = designAnalog (type, hz, db, q, slopeIdx);
+        auto d = designAnalog (type, hz, db, q, slopeDb);
         if (mode == zeroLatency) toBilinear (d, fs); else toMatched (d, fs, kinds, reuse);
         return d;
     }

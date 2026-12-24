@@ -243,7 +243,7 @@ BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e,
     freq.format   = [] (float v) { return hzStr (v); };
     gain.format   = [] (float v) { return dbStr (v); };
     q.format      = [] (float v) { return String (v, v < 10.0f ? 2 : 1); };
-    thresh.format = [] (float v) { return String (v, 1) + " dB"; };
+    thresh.format = [] (float v) { return qmix::threshIsAuto (v) ? String ("AUTO") : String (qmix::threshDbFromPos (v), 1) + " dB"; };
     range.format  = [] (float v) { return dbStr (v); };
 }
 
@@ -350,7 +350,7 @@ void BandPanel::paint (Graphics& g)
         g.drawFittedText (String (qmix::typeShort (v.type)) + "  " + String::charToString (0x25BE),
                           rType.withTrimmedLeft (24.0f * s).toNearestInt(), Justification::centred, 1, 0.8f);
     }
-    chip (rSlope, qmix::hasSlope (v.type) ? String (qmix::slopeDb (v.slope)) + " dB" : String ("--"), qmix::hasSlope (v.type), false);
+    chip (rSlope, qmix::hasSlope (v.type) ? ed.slopeShort (current) : String ("--"), qmix::hasSlope (v.type), false);
     chip (rPlace, qmix::placementName (v.place), true, v.place != 0);
     chip (rDyn, "DYN", qmix::canBeDynamic (v.type), dynShown());
 
@@ -387,6 +387,19 @@ void BandPanel::mouseDown (const MouseEvent& e)
     else if (rDyn.contains (p) && qmix::canBeDynamic (v.type)) { ed.toggleDynamic (current, dynShown()); resized(); }
     else if (rOn.contains (p))  ed.proc.setBandParam (current, "on", v.on ? 0.0f : 1.0f);
     else if (rDel.contains (p)) { ed.proc.deleteBand (current); ed.selectBand (-1); }
+}
+
+void BandPanel::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+{
+    if (current < 0) return;
+    const auto v = ed.proc.bandValues (current);
+    if (rSlope.contains (e.position) && qmix::hasSlope (v.type))
+    {
+        const float step = (e.mods.isShiftDown() ? 0.002f : 0.01f) * (w.deltaY >= 0 ? 1.0f : -1.0f) * (w.isReversed ? -1.0f : 1.0f);
+        ed.proc.setBandParam (current, "slope", jlimit (0.0f, 1.0f, v.slopePos + step));
+        ed.showStatus ("BAND " + String (current + 1) + "  SLOPE  " + ed.slopeText (current).toUpperCase());
+        repaint();
+    }
 }
 
 //==============================================================================
@@ -1141,12 +1154,29 @@ String QmixEditor::bandSummary (int b) const
     const auto v = proc.bandValues (b);
     String t = "BAND " + String (b + 1) + "  " + qmix::typeShort (v.type) + "  " + hzStr (v.freq);
     if (qmix::hasGain (v.type)) t << "  " << dbStr (v.gain);
-    if (qmix::hasSlope (v.type) && (v.type != qmix::bell || v.slope > 1)) t << "  " << qmix::slopeDb (v.slope) << " dB/oct";
+    if (qmix::hasSlope (v.type) && (v.type != qmix::bell || v.slope > 12.05f)) t << "  " << slopeText (b);
     t << "  " << qStr (v.q);
     if (v.place != 0) t << "  " << qmix::placementShort (v.place);
-    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << String (v.thresh, 1) << " / " << dbStr (v.range);
+    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << (v.threshAuto ? String ("AUTO") : String (v.thresh, 1)) << " / " << dbStr (v.range);
     if (! v.on) t << "  OFF";
     return t;
+}
+
+// texte de la pente (format du réglage) et version courte pour la puce
+String QmixEditor::slopeText (int band) const
+{
+    if (auto* p = proc.apvts.getParameter (QmixProcessor::bandId (band, "slope"))) return p->getCurrentValueAsText();
+    return {};
+}
+String QmixEditor::slopeShort (int band) const
+{
+    const auto t = slopeText (band);
+    return t == "Brickwall" ? String ("BRICK") : t.upToFirstOccurrenceOf ("/", false, false);
+}
+String QmixEditor::slopeMenuText (int i)
+{
+    const double db = qmix::slopeMenuDb (i);
+    return qmix::isBrickwall (db) ? String ("Brickwall") : String ((int) db) + " dB/oct";
 }
 
 // DYN : coupe la dynamique, ou l'active avec une plage de -6 dB si la plage est à 0 (bande statique)
@@ -1175,8 +1205,8 @@ void QmixEditor::showSlopeMenu (int band)
     const auto v = proc.bandValues (band);
     PopupMenu m; m.setLookAndFeel (&menuLnf);
     QmixMenu::addHeader (m, fonts, QmixMenu::icoSlope, bandColour (band), "Band " + String (band + 1), "Slope");
-    for (int i = 0; i < qmix::kNumSlopes; ++i) m.addItem (i + 1, String (qmix::slopeDb (i)) + " dB/oct", true, v.slope == i);
-    m.showMenuAsync (menuAt(), [this, band] (int r) { if (r > 0) proc.setBandParam (band, "slope", (float) (r - 1)); });
+    for (int i = 0; i < qmix::kNumSlopes; ++i) m.addItem (i + 1, slopeMenuText (i), true, std::abs (v.slope - qmix::slopeMenuDb (i)) < 0.05);
+    m.showMenuAsync (menuAt(), [this, band] (int r) { if (r > 0) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 1))); });
 }
 
 void QmixEditor::showPlaceMenu (int band)
@@ -1225,7 +1255,11 @@ void QmixEditor::showBandMenu (int band)
     QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, c, "Band " + String (band + 1), String (qmix::typeName (v.type)) + "  " + hzStr (v.freq));
     PopupMenu types, slopes, places, midi;
     for (int t = 0; t < qmix::numTypes; ++t) types.addItem (100 + t, qmix::typeName (t), true, v.type == t);
-    for (int i = 0; i < qmix::kNumSlopes; ++i) slopes.addItem (200 + i, String (qmix::slopeDb (i)) + " dB/oct", true, v.slope == i);
+    for (int i = 0; i < qmix::kNumSlopes; ++i) slopes.addItem (200 + i, slopeMenuText (i), true, std::abs (v.slope - qmix::slopeMenuDb (i)) < 0.05);
+    PopupMenu dynm;
+    dynm.addItem (600, "Auto threshold", true, v.threshAuto);
+    for (int i = 0; i < 3; ++i) dynm.addItem (610 + i, String ("Attack: ") + (i == 0 ? "Fast" : i == 1 ? "Auto" : "Slow"), true, std::abs (v.attack - 0.25f * (i + 1)) < 0.01f);
+    for (int i = 0; i < 3; ++i) dynm.addItem (620 + i, String ("Release: ") + (i == 0 ? "Fast" : i == 1 ? "Auto" : "Slow"), true, std::abs (v.release - 0.25f * (i + 1)) < 0.01f);
     for (int i = 0; i < qmix::numPlacements; ++i) places.addItem (300 + i, qmix::placementName (i), true, v.place == i);
     const char* ids[5] = { "freq", "gain", "q", "thresh", "range" };
     const char* nm[5] = { "Frequency", "Gain", "Q", "Threshold", "Dynamic range" };
@@ -1240,6 +1274,7 @@ void QmixEditor::showBandMenu (int band)
     m.addSubMenu ("Stereo placement", places, getAudioProcessor()->getTotalNumOutputChannels() > 1);
     m.addItem (500, "Enabled", true, v.on);
     m.addItem (502, "Dynamic", qmix::canBeDynamic (v.type), qmix::dynActive (v.dyn, v.type, v.range));
+    m.addSubMenu ("Dynamics", dynm, qmix::dynActive (v.dyn, v.type, v.range));
     m.addSeparator();
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
@@ -1247,7 +1282,10 @@ void QmixEditor::showBandMenu (int band)
     m.showMenuAsync (menuAt(), [this, band, v, ids] (int r)
     {
         if (r >= 100 && r < 200) proc.setBandParam (band, "type", (float) (r - 100));
-        else if (r >= 200 && r < 300) proc.setBandParam (band, "slope", (float) (r - 200));
+        else if (r >= 200 && r < 300) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 200)));
+        else if (r == 600) proc.setBandParam (band, "dynauto", v.threshAuto ? 1.0f : 0.0f);
+        else if (r >= 610 && r < 613) proc.setBandParam (band, "attack", 0.25f * (r - 609));
+        else if (r >= 620 && r < 623) proc.setBandParam (band, "release", 0.25f * (r - 619));
         else if (r >= 300 && r < 400) proc.setBandParam (band, "place", (float) (r - 300));
         else if (r >= 400 && r < 405)
         {

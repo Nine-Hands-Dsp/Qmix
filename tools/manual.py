@@ -116,7 +116,7 @@ f.append(P("1. Présentation", "h1"))
 f += [P("<b>QMix</b> est un égaliseur paramétrique de mixage : jusqu'à <b>24 bandes</b> que l'on règle directement sur la courbe, un analyseur de spectre en temps réel, des <b>bandes dynamiques</b> et <b>trois modes de traitement</b> au choix selon ce que l'on attend de la phase et de la latence."),
       P("Le moteur a été écrit entièrement pour QMix (il ne reprend pas le code de ReaEQ). Chaque bande est d'abord décrite comme un vrai filtre analogique, puis transposée en numérique selon le mode choisi. La courbe affichée n'est pas une approximation : elle est calculée avec exactement les mêmes filtres que le son, et l'écart mesuré entre les deux est de l'ordre du millième de dB.")]
 f.append(P("Ce que QMix sait faire", "h2"))
-f += bullets(["24 bandes : cloche, plateau bas, plateau haut, coupe-bas, coupe-haut (6 à 96 dB/oct, résonance réglable), notch, passe-bande, tilt.",
+f += bullets(["24 bandes : cloche, plateau bas, plateau haut, coupe-bas, coupe-haut (pente continue jusqu'à 96 dB/oct et Brickwall, résonance réglable), notch, passe-bande, tilt.",
               "Chaque bande agit en stéréo, sur la gauche, la droite, le Mid ou le Side.",
               "Modes <b>Zero Latency</b>, <b>Analog</b> (avec le caractère des consoles <b>Crisp</b> ou <b>Vintage</b> au choix) et <b>Linear Phase</b> (section 6).",
               "Bandes dynamiques : la bande s'enfonce ou se relève toute seule quand le signal dépasse un seuil (section 7).",
@@ -164,9 +164,9 @@ f += bullets(["<b>Double-clic</b> dans une zone vide de l'écran : crée une ban
               "Au survol d'un point, une bulle donne fréquence, gain, Q (et le gain dynamique en cours). Un clic dans le vide désélectionne la bande."])
 f.append(P("Formes", "h2"))
 f.append(table([["Forme", "Réglages", "Remarques"],
-                ["Bell (cloche)", "FREQ, GAIN, Q, pente", "Accentue ou creuse autour de la fréquence ; Q = 1 : une octave de large. Pente 6 ou 12 dB/oct : cloche classique ; de 18 à 96 dB/oct : flancs raides et fond plat."],
+                ["Bell (cloche)", "FREQ, GAIN, Q, pente", "Accentue ou creuse autour de la fréquence ; Q = 1 : une octave de large. Jusqu'à 12 dB/oct : cloche classique ; au-delà, flancs de plus en plus raides et fond plat, jusqu'à Brickwall."],
                 ["Low Shelf / High Shelf", "FREQ, GAIN, Q", "Plateau sous ou au-dessus de la fréquence ; Q règle la pente du passage. Q = 1 : sans dépassement ; au-dessus, léger rebond."],
-                ["Low Cut / High Cut", "FREQ, Q, pente", "6, 12, 18, 24, 30, 36, 48, 72 ou 96 dB/oct (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct, Q est sans effet."],
+                ["Low Cut / High Cut", "FREQ, Q, pente", "Pente continue de 6 dB/oct à 96 dB/oct, puis Brickwall (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct, Q est sans effet."],
                 ["Notch", "FREQ, Q", "Supprime une fréquence précise (ronflement, sifflement). Q élevé = encoche étroite."],
                 ["Band Pass", "FREQ, Q", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone)."],
                 ["Tilt Shelf", "FREQ, GAIN, Q", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; Q règle la largeur de la bascule."],
@@ -178,7 +178,7 @@ f.append(P("<b>Stereo</b> : les deux canaux. <b>Left</b> / <b>Right</b> : un seu
 
 # ---------- 5. Panneau ----------
 f.append(P("5. Panneau de la bande", "h1"))
-f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (coupes et cloches), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilts seulement ; chaque bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB, et DYN la met en service avec une plage de −6 dB). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
+f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (coupes et cloches ; clic : valeurs classiques, molette : réglage continu, Maj pour le réglage fin), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilts seulement ; chaque bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB, et DYN la met en service avec une plage de −6 dB). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
 f += bullets(["<b>FREQ</b> : 10 Hz à 30 kHz. <b>GAIN</b> : −30 à +30 dB. <b>Q</b> : 0,025 à 40.",
               "Potards : glisser verticalement (Maj : réglage fin), molette, <b>double-clic</b> : valeur par défaut, <b>clic droit</b> : MIDI Learn (section 9). L'anneau coloré montre la valeur ; celui du gain part du centre."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(panel_dyn, W * 0.82), P("Panneau d'une bande dynamique : FREQ, GAIN, Q, puis THRESHOLD et RANGE.", "small")]))
@@ -221,9 +221,9 @@ f.append(KeepTogether([Spacer(1, 2 * mm), img(linear, W * 0.9), P("Mode Linear P
 # ---------- 8. Dynamique ----------
 f.append(P("7. Bandes dynamiques", "h1"))
 f.append(P("Une cloche, un plateau ou un tilt peut devenir <b>dynamique</b> (puce <b>DYN</b> du panneau, ou clic droit sur le point &gt; Dynamic). La bande écoute alors le signal dans sa propre zone de fréquences et ajoute un gain qui dépend de ce niveau :"))
-f += bullets(["<b>THRESHOLD</b> (−60 à 0 dB) : seuil de déclenchement, mesuré dans la bande.",
+f += bullets(["<b>THRESHOLD</b> (−90 à 0 dB, −20 dB par défaut ; tout en haut : <b>AUTO</b>) : seuil de déclenchement, mesuré dans la bande. En AUTO (ou clic droit &gt; Dynamics &gt; Auto threshold), le seuil suit le niveau moyen de la bande : seules les pointes déclenchent.",
               "<b>RANGE</b> (−30 à +30 dB) : jusqu'où la bande peut aller. Négatif : elle se creuse quand ça dépasse (dé-essage, résonance qui sort, grave qui gonfle). Positif : elle s'accentue quand ça dépasse.",
-              "Au-dessus du seuil, la bande bouge de 1 dB pour 2 dB de dépassement (genou doux de 6 dB), jusqu'à RANGE. Temps d'attaque 4 ms, de retour 120 ms.",
+              "Au-dessus du seuil, la bande bouge de 1 dB pour 2 dB de dépassement (genou doux de 6 dB), jusqu'à RANGE. Attaque 4 ms et retour 120 ms en position Auto (réglages Attack et Release à 50 %) ; clic droit &gt; Dynamics : rapide (quatre fois plus vite) ou lent (quatre fois plus lent).",
               "Le <b>GAIN</b> statique de la bande s'ajoute : une cloche à 0 dB avec RANGE −6 dB ne fait rien tant que le signal reste sous le seuil.",
               "À l'écran : la limite de la plage en pointillés, un trait vertical sous le point jusqu'à la limite, et un anneau autour du point qui se remplit avec le gain dynamique en cours. La courbe totale suit le gain en direct."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(curve_dyn, W * 0.6), P("Bande 5 dynamique à 6,2 kHz : seuil −42 dB, RANGE −7 dB ; elle se creuse ici de 7 dB.", "small")]))
@@ -277,7 +277,7 @@ f += bullets(["Pour une guitare, placez QMix <b>après</b> Ampire et Impulse pou
 # ---------- 14. Caractéristiques ----------
 f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
     ["Format", "VST3 (Windows 64 bits, macOS universel), mono ou stéréo"],
-    ["Bandes", "24 ; fréquence 10 Hz à 30 kHz, gain ±30 dB, Q 0,025 à 40, pentes 6 à 96 dB/oct"],
+    ["Bandes", "24 ; fréquence 10 Hz à 30 kHz, gain ±30 dB, Q 0,025 à 40, pente continue 0 à 96 dB/oct et Brickwall"],
     ["Modes", "Zero Latency (bilinéaire), Analog (sections appariées à l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
     ["Latence", "0 en Zero Latency et Analog ; 2 048 / 4 096 / 8 192 échantillons en Linear Phase (Low / Medium / High)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],

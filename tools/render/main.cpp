@@ -115,13 +115,13 @@ int main()
         {
             q.phaseMode = mode; q.analogFlavour = fl;
             for (int b = 0; b < 24; ++b) { const int i = q.createBand (40.0f * std::pow (1.3f, (float) b), (b % 2 ? 3.0f : -3.0f), qmix::bell);
-                                           if (dyn) { q.setBandParam (i, "dyn", 1.0f); q.setBandParam (i, "thresh", -40.0f); } }
+                                           if (dyn) { q.setBandParam (i, "dyn", 1.0f); q.setBandParam (i, "thresh", (float) qmix::threshPosFromDb (-40.0)); q.setBandParam (i, "range", -6.0f); } }
         };
         bench ("24 cloches Zero Latency", [&] (QmixProcessor& q) { bells (q, 0, 0, false); });
         bench ("24 cloches Analog Clean", [&] (QmixProcessor& q) { bells (q, 1, 0, false); });
         bench ("24 cloches Analog Crisp + COLOR", [&] (QmixProcessor& q) { bells (q, 1, 1, false); });
         bench ("24 cloches dynamiques Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, true); });
-        bench ("4 coupes 96 dB/oct + 20 cloches M/S Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, false); for (int b = 0; b < 4; ++b) { q.setBandParam (b, "type", (float) qmix::lowCut); q.setBandParam (b, "slope", 8.0f); }
+        bench ("4 coupes 96 dB/oct + 20 cloches M/S Analog", [&] (QmixProcessor& q) { bells (q, 1, 0, false); for (int b = 0; b < 4; ++b) { q.setBandParam (b, "type", (float) qmix::lowCut); q.setBandParam (b, "slope", (float) qmix::slopePosFromDb (96.0)); }
                                                                                     for (int b = 4; b < 24; ++b) q.setBandParam (b, "place", (float) (b % 2 ? qmix::mid : qmix::side)); });
         bench ("24 cloches Linear Phase Medium", [&] (QmixProcessor& q) { bells (q, 2, 0, false); });
     }
@@ -132,7 +132,7 @@ int main()
             for (int type : { (int) qmix::bell, (int) qmix::lowCut, (int) qmix::highShelf, (int) qmix::notch })
             {
                 QmixProcessor q; q.setPlayConfigDetails (2, 2, 44100.0, 256); q.prepareToPlay (44100.0, 256); q.phaseMode = mode;
-                const int b = q.createBand (100.0f, 30.0f, type); q.setBandParam (b, "q", 40.0f); q.setBandParam (b, "slope", 8.0f);
+                const int b = q.createBand (100.0f, 30.0f, type); q.setBandParam (b, "q", 40.0f); q.setBandParam (b, "slope", (float) qmix::slopePosFromDb (96.0));
                 Random r (5); AudioBuffer<float> buf (2, 256); MidiBuffer m; double peak = 0;
                 for (int k = 0; k < 44100 * 10 / 256; ++k)
                 {
@@ -161,7 +161,7 @@ int main()
             if (k % 3 == 0)
             {
                 const int band = r.nextInt (24);
-                for (auto* id : { "freq", "gain", "q", "slope", "place", "type", "dyn", "thresh", "range", "on" })
+                for (auto* id : { "freq", "gain", "q", "slope", "place", "type", "dyn", "thresh", "range", "on", "dynauto", "attack", "release" })
                     if (r.nextFloat() < 0.3f) if (auto* pp = q.apvts.getParameter (QmixProcessor::bandId (band, id))) pp->setValueNotifyingHost (r.nextFloat());
                 if (k % 300 == 0) { q.analogFlavour = r.nextInt (3); if (auto* cp = q.apvts.getParameter ("color")) cp->setValueNotifyingHost (r.nextFloat()); }
             }
@@ -181,7 +181,7 @@ int main()
         p.phaseMode = qmix::analog;
         p.loadFactoryPreset (0);
         const int b = p.createBand (12000.0f, 8.0f, qmix::bell); p.setBandParam (b, "q", 2.0f);
-        const int c = p.createBand (120.0f, 0.0f, qmix::lowCut); p.setBandParam (c, "slope", 4.0f); p.setBandParam (c, "q", 1.5f);
+        const int c = p.createBand (120.0f, 0.0f, qmix::lowCut); p.setBandParam (c, "slope", (float) qmix::slopePosFromDb (30.0)); p.setBandParam (c, "q", 1.5f);
         auto y = impulseThrough (p, 1 << 15);
         double worst = 0;
         for (double f : { 60.0, 120.0, 1000.0, 8000.0, 12000.0, 16000.0, 20000.0 })
@@ -202,6 +202,7 @@ int main()
         MemoryBlock mb; p.getStateInformation (mb);
         auto xml = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
         auto t = ValueTree::fromXml (*xml); t.removeProperty ("qfmt", nullptr);
+        for (int bb : { b0, b1, b2 }) for (auto c : t) if (c["id"].toString() == QmixProcessor::bandId (bb, "thresh")) c.setProperty ("value", -24.0f, nullptr);
         auto setv = [&] (const String& id, float v) { for (auto c : t) if (c["id"].toString() == id) c.setProperty ("value", v, nullptr); };
         setv (QmixProcessor::bandId (b0, "q"), 1.0f); setv (QmixProcessor::bandId (b0, "slope"), 3.0f);
         setv (QmixProcessor::bandId (b1, "q"), 0.7071f); setv (QmixProcessor::bandId (b2, "q"), 0.7071f); setv (QmixProcessor::bandId (b2, "slope"), 3.0f);
@@ -254,7 +255,7 @@ int main()
         p.phaseMode = qmix::analog; p.prepareToPlay (48000.0, 512);
         p.loadFactoryPreset (0);
         const int b = p.createBand (3000.0f, 0.0f, qmix::bell);
-        p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", -30.0f); p.setBandParam (b, "range", -9.0f);
+        p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", (float) qmix::threshPosFromDb (-30.0)); p.setBandParam (b, "range", -9.0f);
         MidiBuffer m;
         for (double lev : { -40.0, -26.0, -20.0, -6.0 })
         {
@@ -355,7 +356,7 @@ int main()
     p.phaseMode = qmix::analog; p.prepareToPlay (48000.0, 512);
     p.loadFactoryPreset (1);
     p.createBand (6200.0f, 0.0f, qmix::bell);
-    p.setBandParam (4, "q", 3.0f); p.setBandParam (4, "dyn", 1.0f); p.setBandParam (4, "thresh", -42.0f); p.setBandParam (4, "range", -7.0f);
+    p.setBandParam (4, "q", 3.0f); p.setBandParam (4, "dyn", 1.0f); p.setBandParam (4, "thresh", (float) qmix::threshPosFromDb (-42.0)); p.setBandParam (4, "range", -7.0f);
     p.analyzerMode = 2;
     {
         std::unique_ptr<QmixEditor> ed (dynamic_cast<QmixEditor*> (p.createEditor()));
