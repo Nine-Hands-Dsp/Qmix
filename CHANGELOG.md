@@ -1,5 +1,15 @@
 # QMix - historique des modifications
 
+## 1.4.1 (25 déc. 2026)
+- Cloches, plateaux, Tilt Shelf, coupes et Band Pass : pentes intermédiaires recalculées, justes à toutes les valeurs et avec tous les Q, de 0 dB/oct à Brickwall (avant : jusqu'à 1,3 dB d'écart sur les cloches raides, plus sur les plateaux résonants à fort gain).
+- Low Cut / High Cut entre 6 et 12 dB/oct : le Q agit enfin sur toute sa course.
+- Low Cut / High Cut en Brickwall : coupure beaucoup plus franche (−26 dB à 5 % de la fréquence de coupure, −72 dB à 11 %, plancher à −90 dB), bande utile plate à 0,02 dB près. Le Q n'a plus d'effet en Brickwall.
+- Flat Tilt : la pente négative s'arrête à −26,5 dB de réglage.
+- Mode Analog : coupe-bas à Q très bas ou réglés au-dessus de 15 kHz plus justes.
+- Plus de claquement quand la pente passe d'une valeur classique à l'autre, ou quand plusieurs réglages sautent d'un coup (automation, preset).
+- Band Pass et coupes à pente très douce : plus de poussée dans l'infra-grave quand un réglage bouge.
+- Moins de charge processeur avec les cloches raides.
+
 ## 1.4.0 (24 déc. 2026)
 - Low Shelf, High Shelf et Tilt Shelf : la pente est maintenant réglable, de 6 dB/oct à Brickwall (avant : toujours 12 dB/oct).
 - Band Pass : pente réglable de chaque côté, de 0 (sans effet) à Brickwall.

@@ -489,6 +489,7 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
 
         const bool shapeChange = type != d.lastType || slope != d.lastSlope || modeKey != d.lastMode;
         const double targetAmt = (active && ! shapeChange) ? 1.0 : 0.0;
+        bool pending = shapeChange;                                // tant que le fondu n'est pas fini, l'ancienne structure (forme et pente) reste en place
 
         // détecteur : passe-bande à la fréquence de la bande (plateaux : Q large)
         if (isDyn)
@@ -504,14 +505,15 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
             const double amtPrev = d.amt;
             d.amt += (targetAmt - d.amt) * aAmt;
             bool justReset = false;
-            if (shapeChange && d.amt < 1.0e-3) { d.lastType = type; d.lastSlope = slope; d.lastMode = modeKey; d.reset(); d.amt = 0.0; d.dFreq = -1; d.kFreq = -1; justReset = true; }
+            if (shapeChange && d.amt < 1.0e-3) { d.lastType = type; d.lastSlope = slope; d.lastMode = modeKey; d.reset(); d.amt = 0.0; d.dFreq = -1; d.kFreq = -1; justReset = true; pending = false; }
             d.sFreq *= std::pow (tf / d.sFreq, aSm);
             d.sQ    *= std::pow (tq / d.sQ, aSm);
             d.sGain += (tg - d.sGain) * aSm;
             if (std::abs (d.sFreq / tf - 1.0) < 1.0e-5) d.sFreq = tf;             // arrivée exacte : plus aucun recalcul
             if (std::abs (d.sQ / tq - 1.0) < 1.0e-5) d.sQ = tq;
             if (std::abs (d.sGain - tg) < 1.0e-4) d.sGain = tg;
-            const bool slopeMoved = std::abs (slopeDb - d.dSlope) > 1.0e-4;
+            const double slopeNow = pending && d.dFreq >= 0 ? d.dSlope : slopeDb;
+            const bool slopeMoved = std::abs (slopeNow - d.dSlope) > 1.0e-4;
 
             // bande dynamique : niveau dans la bande -> gain ajouté (1 dB par dB au-dessus du seuil, genou doux de 27 dB, jusqu'à RANGE)
             double dyn = 0.0;
@@ -562,11 +564,11 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
                                    || std::abs (std::log (d.sQ / d.kQ)) > 0.15;
                 const bool reselect = d.kFreq < 0 || (moved && d.sinceSelect >= selectEvery);
                 if (reselect) { d.kFreq = d.sFreq; d.kGain = gNow; d.kQ = d.sQ; d.sinceSelect = 0; }
-                const auto des = qmix::design (d.lastType, d.sFreq, gNow, d.sQ, slopeDb, sr, designMode, d.kinds, ! reselect, flavour);
+                const auto des = qmix::design (d.lastType, d.sFreq, gNow, d.sQ, slopeNow, sr, designMode, d.kinds, ! reselect, flavour);
                 ramp = ! justReset && d.n == des.n && d.dFreq >= 0;
                 for (int s = 0; s < des.n; ++s) { d.cPrev[s] = d.c[s]; d.c[s].from (des.s[s]); }
                 d.n = des.n;
-                d.dFreq = d.sFreq; d.dGain = gNow; d.dQ = d.sQ; d.dSlope = slopeDb;
+                d.dFreq = d.sFreq; d.dGain = gNow; d.dQ = d.sQ; d.dSlope = slopeNow;
             }
             const double wet0 = gainType ? 1.0 : (justReset ? 0.0 : amtPrev), wet1 = gainType ? 1.0 : d.amt;
 

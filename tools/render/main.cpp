@@ -67,7 +67,7 @@ int main()
                 for (double g : { -12.0, 6.0, 12.0 }) cases.push_back ({ qmix::bell, f, g, q, 3 });
         for (double f : { 3000.0, 8000.0, 12000.0 }) for (double g : { -9.0, 9.0 }) { for (int sl : { 6, 12, 24, 45, 96 }) { cases.push_back ({ qmix::highShelf, f, g, 1.0, sl }); cases.push_back ({ qmix::lowShelf, f, g, 1.0, sl }); } }
         for (double f : { 1000.0, 6000.0 }) for (int sl : { 3, 6, 12, 15, 24, 45, 96, 120 }) cases.push_back ({ qmix::bandPass, f, 0, 1.0, sl });
-        for (double f : { 6000.0, 12000.0, 16000.0 }) for (int sl : { 3, 6, 10, 12, 15, 24, 45, 96, 120 }) cases.push_back ({ qmix::highCut, f, 0, 1.0, sl });
+        for (double f : { 6000.0, 12000.0, 16000.0 }) for (int sl : { 3, 6, 10, 12, 15, 24, 45, 96 }) cases.push_back ({ qmix::highCut, f, 0, 1.0, sl });
         for (auto& c : cases)
         {
             const auto an = qmix::designAnalog (c.t, c.f, c.g, c.q, c.sl);
@@ -258,7 +258,7 @@ int main()
         std::mt19937 rg (11); std::uniform_real_distribution<float> U (0.0f, 1.0f); Random nr (5);
         for (int mode : { (int) qmix::zeroLatency, (int) qmix::analog })
         {
-            float peak = 0; bool ok = true;
+            float peak = 0, byType[qmix::numTypes] = {}; bool ok = true; String worstAt;
             QmixProcessor q; q.setPlayConfigDetails (2, 2, 48000.0, 512); q.prepareToPlay (48000.0, 512); q.phaseMode = mode;
             const int bb = q.createBand (1000.0f, 6.0f, 0);
             AudioBuffer<float> x (2, 512); MidiBuffer m;
@@ -268,9 +268,9 @@ int main()
                 q.setBandParam (bb, "slope", U (rg));
                 for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) x.setSample (c, i, nr.nextFloat() * 0.2f - 0.1f);
                 q.processBlock (x, m);
-                const float pk = x.getMagnitude (0, 512); if (! std::isfinite (pk)) ok = false; peak = jmax (peak, pk);
+                const float pk = x.getMagnitude (0, 512); if (! std::isfinite (pk)) ok = false; if (pk > peak) { const auto v = q.bandValues (bb); worstAt = "bloc " + String (k % 6) + " " + qmix::typeName (v.type) + " " + String (v.freq, 0) + " Hz " + String (v.gain, 1) + " dB Q " + String (v.q, 3) + " pente " + String (v.slope, 1); } peak = jmax (peak, pk); auto& bt = byType[(k / 6) % qmix::numTypes]; bt = jmax (bt, pk);
             }
-            std::cout << "ROBUSTESSE mode " << mode << " : " << (ok ? "ok" : "VALEUR NON FINIE") << ", crete " << Decibels::gainToDecibels (peak) << " dB (entree -20)\n";
+            std::cout << "ROBUSTESSE mode " << mode << " : " << (ok ? "ok" : "VALEUR NON FINIE") << ", crete " << Decibels::gainToDecibels (peak) << " dB (entree -20) ; pire : " << worstAt << " ; par forme :"; for (float v : byType) std::cout << " " << roundToInt (Decibels::gainToDecibels (v)); std::cout << "\n";
         }
     }
 

@@ -166,11 +166,11 @@ f.append(P("Formes", "h2"))
 f.append(table([["Forme", "Réglages", "Remarques"],
                 ["Bell (cloche)", "FREQ, GAIN, Q, pente", "Accentue ou creuse autour de la fréquence ; Q = 1 : une octave de large. Jusqu'à 12 dB/oct : cloche classique ; au-delà, flancs de plus en plus raides et fond plat, jusqu'à Brickwall."],
                 ["Low Shelf / High Shelf", "FREQ, GAIN, Q, pente", "Plateau sous ou au-dessus de la fréquence ; la pente règle la raideur du passage (12 dB/oct par défaut, 6 = très doux, 96 ou Brickwall = marche franche). Q = 1 : sans dépassement ; au-dessus, rebond de chaque côté."],
-                ["Low Cut / High Cut", "FREQ, Q, pente", "Pente continue de 0 (sans effet) à 96 dB/oct, puis Brickwall (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct et en dessous, Q est sans effet ; en Brickwall, la résonance reste très légère."],
+                ["Low Cut / High Cut", "FREQ, Q, pente", "Pente continue de 0 (sans effet) à 96 dB/oct, puis Brickwall (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct et en dessous, comme en Brickwall, Q est sans effet."],
                 ["Notch", "FREQ, Q", "Supprime une fréquence précise (ronflement, sifflement). Q élevé = encoche étroite."],
                 ["Band Pass", "FREQ, Q, pente", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone). La pente règle la raideur de chaque côté."],
                 ["Tilt Shelf", "FREQ, GAIN, Q, pente", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; la pente règle la raideur de la bascule, Q son rebond."],
-                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, d'un bout à l'autre du spectre. Q sans effet."],
+                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, d'un bout à l'autre du spectre (gain négatif limité à −26,5 dB). Q sans effet."],
                 ["All Pass", "FREQ, Q", "Ne change pas le niveau, seulement la phase autour de la fréquence (alignement de deux sources, par exemple)."]],
                [36 * mm, 28 * mm, W - 64 * mm]))
 f.append(P("Placement stéréo", "h2"))
