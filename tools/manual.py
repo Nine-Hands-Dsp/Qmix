@@ -164,19 +164,21 @@ f += bullets(["<b>Double-clic</b> dans une zone vide de l'écran : crée une ban
               "Au survol d'un point, une bulle donne fréquence, gain, Q (et le gain dynamique en cours). Un clic dans le vide désélectionne la bande."])
 f.append(P("Formes", "h2"))
 f.append(table([["Forme", "Réglages", "Remarques"],
-                ["Bell (cloche)", "FREQ, GAIN, Q", "Accentue ou creuse autour de la fréquence."],
-                ["Low Shelf / High Shelf", "FREQ, GAIN, Q", "Plateau sous ou au-dessus de la fréquence ; Q règle la pente du passage (un Q élevé crée un léger rebond)."],
-                ["Low Cut / High Cut", "FREQ, Q, pente", "6, 12, 18, 24, 30, 36, 48, 72 ou 96 dB/oct. Q = 0,71 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct, Q est sans effet."],
+                ["Bell (cloche)", "FREQ, GAIN, Q, pente", "Accentue ou creuse autour de la fréquence ; Q = 1 : une octave de large. Pente 6 ou 12 dB/oct : cloche classique ; de 18 à 96 dB/oct : flancs raides et fond plat."],
+                ["Low Shelf / High Shelf", "FREQ, GAIN, Q", "Plateau sous ou au-dessus de la fréquence ; Q règle la pente du passage. Q = 1 : sans dépassement ; au-dessus, léger rebond."],
+                ["Low Cut / High Cut", "FREQ, Q, pente", "6, 12, 18, 24, 30, 36, 48, 72 ou 96 dB/oct (12 par défaut). Q = 1 : Butterworth (sans bosse) ; au-dessus, résonance à la coupure. À 6 dB/oct, Q est sans effet."],
                 ["Notch", "FREQ, Q", "Supprime une fréquence précise (ronflement, sifflement). Q élevé = encoche étroite."],
                 ["Band Pass", "FREQ, Q", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone)."],
-                ["Tilt Shelf", "FREQ, GAIN, Q", "Bascule tout le spectre autour de la fréquence : la moitié du gain en plus dans l'aigu, la moitié en moins dans le grave."]],
+                ["Tilt Shelf", "FREQ, GAIN, Q", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; Q règle la largeur de la bascule."],
+                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, jusqu'à ±gain cinq octaves plus loin. Q sans effet."],
+                ["All Pass", "FREQ, Q", "Ne change pas le niveau, seulement la phase autour de la fréquence (alignement de deux sources, par exemple)."]],
                [36 * mm, 28 * mm, W - 64 * mm]))
 f.append(P("Placement stéréo", "h2"))
 f.append(P("<b>Stereo</b> : les deux canaux. <b>Left</b> / <b>Right</b> : un seul canal. <b>Mid</b> : ce qui est commun aux deux canaux (le centre). <b>Side</b> : la différence (les côtés). Par exemple, un coupe-bas sur le Side à 120 Hz resserre le grave au centre sans toucher au reste. Sur une piste mono, toutes les bandes sont en Stereo."))
 
 # ---------- 5. Panneau ----------
 f.append(P("5. Panneau de la bande", "h1"))
-f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (coupe-bas et coupe-haut seulement), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilt seulement). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
+f.append(P("Le panneau apparaît en bas de l'écran pour la bande sélectionnée. À gauche : numéro et couleur de la bande, puis les puces <b>forme</b> (petite courbe de la forme + son nom ; clic : liste des formes, chacune avec l'icône de sa courbe), <b>pente</b> (coupes et cloches), <b>placement stéréo</b> et <b>DYN</b> (rend la bande dynamique ; cloche, plateaux et tilts seulement ; chaque bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB, et DYN la met en service avec une plage de −6 dB). À droite : marche / arrêt de la bande et la croix pour la supprimer."))
 f += bullets(["<b>FREQ</b> : 10 Hz à 30 kHz. <b>GAIN</b> : −30 à +30 dB. <b>Q</b> : 0,025 à 40.",
               "Potards : glisser verticalement (Maj : réglage fin), molette, <b>double-clic</b> : valeur par défaut, <b>clic droit</b> : MIDI Learn (section 9). L'anneau coloré montre la valeur ; celui du gain part du centre."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(panel_dyn, W * 0.82), P("Panneau d'une bande dynamique : FREQ, GAIN, Q, puis THRESHOLD et RANGE.", "small")]))
@@ -254,14 +256,14 @@ f.append(P("Flèches de la barre de presets, clic sur son nom, clic droit &gt; P
 f.append(table([["Preset", "Contenu"],
                 ["Flat", "Aucune bande."],
                 ["Vocal Presence", "Coupe-bas 90 Hz, −2,5 dB à 250 Hz, +2,5 dB à 3,2 kHz, plateau haut +2 dB à 11 kHz."],
-                ["Vocal De-Ess", "Coupe-bas 80 Hz, cloche dynamique à 6,5 kHz (Q 3, seuil −30 dB, RANGE −8 dB), plateau haut +1,5 dB."],
+                ["Vocal De-Ess", "Coupe-bas 80 Hz, cloche dynamique à 6,5 kHz (Q 4,2, seuil −30 dB, RANGE −8 dB), plateau haut +1,5 dB."],
                 ["Guitar Cab Tamer", "Coupe-bas 80 Hz, −2 dB à 420 Hz, cloche dynamique à 3,8 kHz (seuil −28 dB, RANGE −5 dB), coupe-haut 9,5 kHz à 12 dB/oct."],
                 ["Tight Bass", "Coupe-bas 35 Hz, +2 dB à 90 Hz, −3 dB à 280 Hz, +1,5 dB à 1,8 kHz."],
-                ["Mud Cut", "−4 dB à 300 Hz, Q 1,6."],
+                ["Mud Cut", "−4 dB à 300 Hz, Q 2,3."],
                 ["Air", "Plateau haut +3 dB à 12 kHz."],
                 ["Telephone", "Coupe-bas 400 Hz, coupe-haut 3,4 kHz, +4 dB à 1,5 kHz."],
                 ["Mid / Side Wide", "Côtés : coupe-bas 120 Hz et plateau haut +2,5 dB à 8 kHz ; centre : −1 dB à 3 kHz."],
-                ["Warm Tilt", "Tilt −3 dB pivot 900 Hz (grave +1,5 dB, aigu −1,5 dB)."]],
+                ["Warm Tilt", "Tilt −1,5 dB pivot 900 Hz (grave +1,5 dB, aigu −1,5 dB)."]],
                [32 * mm, W - 32 * mm]))
 
 # ---------- 13. Conseils ----------
