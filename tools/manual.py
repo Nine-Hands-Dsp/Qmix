@@ -221,9 +221,9 @@ f.append(KeepTogether([Spacer(1, 2 * mm), img(linear, W * 0.9), P("Mode Linear P
 # ---------- 8. Dynamique ----------
 f.append(P("7. Bandes dynamiques", "h1"))
 f.append(P("Une cloche, un plateau ou un tilt peut devenir <b>dynamique</b> (puce <b>DYN</b> du panneau, ou clic droit sur le point &gt; Dynamic). La bande écoute alors le signal dans sa propre zone de fréquences et ajoute un gain qui dépend de ce niveau :"))
-f += bullets(["<b>THRESHOLD</b> (−90 à 0 dB, −20 dB par défaut ; tout en haut : <b>AUTO</b>) : seuil de déclenchement, mesuré dans la bande. En AUTO (ou clic droit &gt; Dynamics &gt; Auto threshold), le seuil suit le niveau moyen de la bande : seules les pointes déclenchent.",
+f += bullets(["<b>THRESHOLD</b> (−90 à 0 dB, −20 dB par défaut ; tout en haut : <b>AUTO</b>) : seuil de déclenchement, mesuré dans la bande. En AUTO (ou clic droit &gt; Dynamics &gt; Auto threshold), le seuil est fixé à −20 dB dans la bande.",
               "<b>RANGE</b> (−30 à +30 dB) : jusqu'où la bande peut aller. Négatif : elle se creuse quand ça dépasse (dé-essage, résonance qui sort, grave qui gonfle). Positif : elle s'accentue quand ça dépasse.",
-              "Au-dessus du seuil, la bande bouge de 1 dB pour 2 dB de dépassement (genou doux de 6 dB), jusqu'à RANGE. Attaque 4 ms et retour 120 ms en position Auto (réglages Attack et Release à 50 %) ; clic droit &gt; Dynamics : rapide (quatre fois plus vite) ou lent (quatre fois plus lent).",
+              "Au-dessus du seuil, la bande bouge de 1 dB pour 1 dB de dépassement (genou doux de 27 dB), jusqu'à RANGE. Attaque 1,8 ms et retour 120 ms en position Auto (réglages Attack et Release à 50 %) ; clic droit &gt; Dynamics : rapide (quatre fois plus vite) ou lent (quatre fois plus lent).",
               "Le <b>GAIN</b> statique de la bande s'ajoute : une cloche à 0 dB avec RANGE −6 dB ne fait rien tant que le signal reste sous le seuil.",
               "À l'écran : la limite de la plage en pointillés, un trait vertical sous le point jusqu'à la limite, et un anneau autour du point qui se remplit avec le gain dynamique en cours. La courbe totale suit le gain en direct."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(curve_dyn, W * 0.6), P("Bande 5 dynamique à 6,2 kHz : seuil −42 dB, RANGE −7 dB ; elle se creuse ici de 7 dB.", "small")]))
@@ -281,7 +281,7 @@ f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
     ["Modes", "Zero Latency (bilinéaire), Analog (sections appariées à l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
     ["Latence", "0 en Zero Latency et Analog ; 2 048 / 4 096 / 8 192 échantillons en Linear Phase (Low / Medium / High)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],
-    ["Dynamique", "détecteur passe-bande sur la bande, attaque 4 ms, retour 120 ms, rapport 2:1, genou 6 dB, seuil −60 à 0 dB, plage ±30 dB"],
+    ["Dynamique", "détecteur passe-bande sur la bande, attaque 1,8 ms, retour 120 ms, 1 dB par dB au-dessus du seuil, genou 27 dB, seuil −90 à 0 dB ou Auto (−20 dB), plage ±30 dB"],
     ["Moteur", "filtres à variables d'état, tout le trajet audio en double précision ; coefficients interpolés échantillon par échantillon quand un réglage bouge (pas de bruit de zipper, même en automation rapide) ; contournement par le DAW compensé en latence"],
     ["Analyseur", "FFT 8 192 points, fenêtre Blackman-Harris, pente 4,5 dB/oct, avant / après"],
     ["MIDI", "MIDI Learn sur tous les potards, aucun CC par défaut"],

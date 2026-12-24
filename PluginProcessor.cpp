@@ -473,8 +473,8 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
         const double tf = (double) p.freq->load(), tg = (double) p.gain->load() * scale, tq = (double) p.q->load();
         const double thrPos = (double) p.thresh->load(), rng = (double) p.range->load() * scale;
         const bool autoThr = qmix::threshIsAuto (thrPos) || p.dynauto->load() < 0.5f;
-        // attaque / relâchement : 50 % = 4 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
-        const double atkB = 1.0 - std::exp (-1.0 / (0.004 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
+        // attaque / relâchement : 50 % = 1,8 ms / 120 ms ; de 0 à 100 % : quatre fois plus rapide à quatre fois plus lent
+        const double atkB = 1.0 - std::exp (-1.0 / (0.0018 * std::pow (4.0, (p.attack->load() - 0.5) * 2.0) * sr));
         const double relB = 1.0 - std::exp (-1.0 / (0.120 * std::pow (4.0, (p.release->load() - 0.5) * 2.0) * sr));
 
         if (! active && d.amt < 1.0e-5)
@@ -511,7 +511,7 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
             if (std::abs (d.sGain - tg) < 1.0e-4) d.sGain = tg;
             const bool slopeMoved = std::abs (slopeDb - d.dSlope) > 1.0e-4;
 
-            // bande dynamique : niveau dans la bande -> gain ajouté (2:1 au-dessus du seuil, genou doux de 6 dB, jusqu'à RANGE)
+            // bande dynamique : niveau dans la bande -> gain ajouté (1 dB par dB au-dessus du seuil, genou doux de 27 dB, jusqu'à RANGE)
             double dyn = 0.0;
             if (isDyn)
             {
@@ -533,13 +533,12 @@ void QmixProcessor::runBands (double* L, double* R, int n, bool dynamicOnly, int
                 }
                 d.env = env;
                 const double envDb = 20.0 * std::log10 (env + 1.0e-9);
-                // seuil automatique : suit le niveau moyen de la bande (1 s), seules les pointes déclenchent
-                d.avgDb += (envDb - d.avgDb) * (1.0 - std::exp (-(double) len / (1.0 * sr)));
-                const double thr = autoThr ? d.avgDb - 2.3 : qmix::threshDbFromPos (thrPos);
+                // seuil automatique : -20,3 dB dans la bande (crête du détecteur)
+                const double thr = autoThr ? -20.3 : qmix::threshDbFromPos (thrPos);
                 const double over = envDb - thr;
-                constexpr double knee = 6.0;
+                constexpr double knee = 27.0;
                 const double o = over <= -knee * 0.5 ? 0.0 : over >= knee * 0.5 ? over : (over + knee * 0.5) * (over + knee * 0.5) / (2.0 * knee);
-                dyn = jlimit (-std::abs (rng), std::abs (rng), (rng >= 0 ? 1.0 : -1.0) * o * 0.5);
+                dyn = jlimit (-std::abs (rng), std::abs (rng), (rng >= 0 ? 1.0 : -1.0) * o);
                 d.dynGain = dyn;
                 dynDb[b] = (float) dyn;
             }

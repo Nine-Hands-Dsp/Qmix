@@ -250,25 +250,27 @@ int main()
         std::cout << "Linear Phase : ecart max L->L " << worst << " dB\n";
     }
 
-    // 4. bande dynamique : sinus au-dessus du seuil -> réduction 2:1 jusqu'à RANGE
+    // 4. bande dynamique : sinus à la fréquence de la bande, du seuil au plein RANGE (1 dB par dB, genou 27 dB), puis seuil Auto
+    for (int autoT = 0; autoT < 2; ++autoT)
     {
         p.phaseMode = qmix::analog; p.prepareToPlay (48000.0, 512);
         p.loadFactoryPreset (0);
-        const int b = p.createBand (3000.0f, 0.0f, qmix::bell);
-        p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", (float) qmix::threshPosFromDb (-30.0)); p.setBandParam (b, "range", -9.0f);
-        MidiBuffer m;
-        for (double lev : { -40.0, -26.0, -20.0, -6.0 })
+        const int b = p.createBand (1000.0f, 0.0f, qmix::bell);
+        p.setBandParam (b, "dyn", 1.0f); p.setBandParam (b, "thresh", autoT ? 1.0f : (float) qmix::threshPosFromDb (-62.7)); p.setBandParam (b, "range", -22.5f);
+        MidiBuffer m; std::cout << (autoT ? "  dynamique, seuil Auto :" : "  dynamique, seuil -62.7 dB :");
+        for (double lev = -90.0; lev <= 0.0; lev += 5.0)
         {
             AudioBuffer<float> x (2, 512); double ph = 0; double outRms = 0; int cnt = 0;
             const double a = Decibels::decibelsToGain (lev) * std::sqrt (2.0);
-            for (int k = 0; k < 200; ++k)
+            for (int k = 0; k < 160; ++k)
             {
-                for (int i = 0; i < 512; ++i) { const float v = (float) (a * std::sin (ph)); ph += 2 * MathConstants<double>::pi * 3000.0 / 48000.0; x.setSample (0, i, v); x.setSample (1, i, v); }
+                for (int i = 0; i < 512; ++i) { const float v = (float) (a * std::sin (ph)); ph += 2 * MathConstants<double>::pi * 1000.0 / 48000.0; x.setSample (0, i, v); x.setSample (1, i, v); }
                 p.processBlock (x, m);
-                if (k > 150) for (int i = 0; i < 512; ++i) { outRms += x.getSample (0, i) * x.getSample (0, i); ++cnt; }
+                if (k > 120) for (int i = 0; i < 512; ++i) { outRms += x.getSample (0, i) * x.getSample (0, i); ++cnt; }
             }
-            std::cout << "  dynamique : entree " << lev << " dBFS -> gain " << (10 * std::log10 (outRms / cnt) - lev) << " dB (dyn " << p.dynDb[b].load() << ")\n";
+            std::cout << " " << lev << ":" << String (10 * std::log10 (outRms / cnt) - lev, 2);
         }
+        std::cout << "\n";
     }
 
     // 4 bis. caractère du mode Analog : largeur des cloches selon le gain, plateaux, et mesure = courbe

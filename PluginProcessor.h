@@ -135,7 +135,6 @@ private:
         int lastType = -1, lastSlope = -1, lastMode = -1;
         double sFreq = 1000, sGain = 0, sQ = 1, amt = 0;   // valeurs lissées
         double dFreq = -1, dGain = 0, dQ = 0, dAmt = -1, dSlope = -1;   // valeurs de la dernière conception
-        double avgDb = -60.0;                              // niveau moyen de la bande (seuil automatique)
         int kinds[qmix::kMaxSections];                     // Analog : façon d'apparier chaque section (choix réutilisé)
         double kFreq = -1, kGain = 0, kQ = 0;              // valeurs du dernier choix
         bool primed = false;

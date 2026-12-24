@@ -1,5 +1,10 @@
 # QMix - historique des modifications
 
+## 1.3.2 (24 déc. 2026)
+- Dynamique : au-dessus du seuil, la bande suit le dépassement dB pour dB jusqu'à RANGE, avec un genou doux de 27 dB (avant : 1 dB pour 2 dB, genou de 6 dB).
+- Seuil Auto : fixé à −20 dB dans la bande, quel que soit le niveau moyen (avant : il suivait le niveau moyen de la bande).
+- Attaque plus rapide : 1,8 ms à 50 % (avant : 4 ms) ; le retour reste à 120 ms.
+
 ## 1.3.1 (24 déc. 2026)
 - Pente continue : de 0 à 96 dB/oct puis Brickwall, réglable finement (molette sur la puce de pente, Maj pour un réglage fin) ; le menu garde les valeurs classiques. Les cloches suivent la pente pas à pas, les coupes aussi.
 - Dynamique : seuil de −90 dB à 0 dB avec position Auto tout en haut (seuil par défaut : −20 dB), nouveaux réglages Dynamics Auto, Attack et Release (automatisables), et menu Dynamics dans le clic droit d'une bande (seuil automatique, attaque et relâchement rapides / auto / lents).
