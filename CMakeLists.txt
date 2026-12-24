@@ -6,7 +6,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "" FORCE)
 endif()
 
-project(QMix VERSION 1.2.9)
+project(QMix VERSION 1.3.0)
 
 # JUCE : dossier local (JUCE_DIR, ou ./JUCE à côté des sources) si présent, sinon téléchargé
 if(NOT JUCE_DIR AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")

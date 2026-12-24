@@ -105,6 +105,8 @@ public:
     void loadFactoryPreset (int index);
     juce::ValueTree savePresetTree() const;
     void loadPresetTree (const juce::ValueTree& t, const juce::String& name);
+    void migrateOldState (juce::ValueTree& t);
+    void migrateOldPreset (juce::ValueTree& t);
 
     //------------------------------------------------------------------ MIDI Learn (aucun CC par défaut)
     static constexpr int kMaxParams = 320;

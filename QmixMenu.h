@@ -16,9 +16,9 @@ namespace QmixMenu
     enum Ico { icoNone = 0, icoSave, icoLoad, icoClear, icoMidi, icoSize, icoPreset, icoGlow, icoEq, icoAnalyzer, icoRange,
                icoShape, icoSlope, icoStereo, icoBypass, icoRemove, icoAdd,
                // formes de bande : dessin de la courbe correspondante
-               icoBell, icoLowShelf, icoHighShelf, icoLowCut, icoHighCut, icoNotch, icoBandPass, icoTilt };
-    inline bool isShapeIco (int i) { return i >= icoBell && i <= icoTilt; }
-    inline int shapeIco (int type) { return icoBell + std::clamp (type, 0, 7); }   // même ordre que qmix::BandType
+               icoBell, icoLowShelf, icoHighShelf, icoLowCut, icoHighCut, icoNotch, icoBandPass, icoTilt, icoFlatTilt, icoAllPass };
+    inline bool isShapeIco (int i) { return i >= icoBell && i <= icoAllPass; }
+    inline int shapeIco (int type) { return icoBell + std::clamp (type, 0, 9); }   // même ordre que qmix::BandType
 
     inline int iconFor (const String& t)
     {
@@ -31,6 +31,8 @@ namespace QmixMenu
         if (s == "notch") return icoNotch;
         if (s == "band pass") return icoBandPass;
         if (s == "tilt shelf") return icoTilt;
+        if (s == "flat tilt") return icoFlatTilt;
+        if (s == "all pass") return icoAllPass;
         if (s.startsWith ("save")) return icoSave;
         if (s.startsWith ("load")) return icoLoad;
         if (s.contains ("clear") || s.startsWith ("reset") || s.startsWith ("cancel")) return icoClear;
@@ -94,6 +96,9 @@ namespace QmixMenu
                                p.cubicTo (P (10.0f, 4.0f), P (11.5f, 13.0f), P (15.0f, 15.0f)); break;
             case icoTilt:      p.startNewSubPath (P (0.5f, 12.0f)); p.lineTo (P (2.5f, 12.0f)); p.cubicTo (P (6.0f, 12.0f), P (10.0f, 4.5f), P (13.5f, 4.5f)); p.lineTo (P (15.5f, 4.5f));
                                fillDots = false; break;
+            case icoFlatTilt:  p.startNewSubPath (P (1.0f, 13.0f)); p.lineTo (P (15.0f, 3.0f)); break;
+            case icoAllPass:   p.startNewSubPath (P (0.5f, 8.0f)); p.lineTo (P (15.5f, 8.0f));
+                               p.startNewSubPath (P (4.5f, 11.0f)); p.cubicTo (P (6.5f, 11.0f), P (6.5f, 5.0f), P (8.0f, 5.0f)); p.cubicTo (P (9.5f, 5.0f), P (9.5f, 11.0f), P (11.5f, 11.0f)); break;
             default: break;
         }
         g.setColour (c);

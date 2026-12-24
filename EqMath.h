@@ -8,7 +8,7 @@
 //  Chaque bande est une cascade de sections décrites d'abord en analogique
 //  (fréquence propre fn en Hz, fonction de transfert en s = j f / fn).
 //  Trois façons de les passer en numérique :
-//   - Zero Latency : transformée bilinéaire (comme ReaEQ) ; les cloches très
+//   - Zero Latency : transformée bilinéaire ; les cloches très
 //     aiguës se resserrent près de Nyquist ;
 //   - Analog : sections « appariées » (pôles analogiques transposés exactement,
 //     zéros calculés pour retrouver le module analogique à 0 Hz, à fn et à
@@ -23,23 +23,26 @@
 namespace qmix
 {
     constexpr int kNumBands    = 24;
-    constexpr int kMaxSections = 9;          // 96 dB/oct = 16 pôles = 8 sections du 2e ordre (+1 de marge)
+    constexpr int kMaxSections = 16;         // cloche à pente maximale : 2 plateaux d'ordre 14 = 14 sections du 2e ordre
     constexpr double kPi = 3.14159265358979323846;
 
-    enum BandType { bell = 0, lowShelf, highShelf, lowCut, highCut, notch, bandPass, tiltShelf, numTypes };
+    enum BandType { bell = 0, lowShelf, highShelf, lowCut, highCut, notch, bandPass, tiltShelf, flatTilt, allPass, numTypes };
     inline const char* typeName (int t)
     {
-        static const char* n[numTypes] = { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch", "Band Pass", "Tilt Shelf" };
+        static const char* n[numTypes] = { "Bell", "Low Shelf", "High Shelf", "Low Cut", "High Cut", "Notch", "Band Pass", "Tilt Shelf", "Flat Tilt", "All Pass" };
         return n[std::clamp (t, 0, numTypes - 1)];
     }
     inline const char* typeShort (int t)
     {
-        static const char* n[numTypes] = { "BELL", "LO SHELF", "HI SHELF", "LO CUT", "HI CUT", "NOTCH", "BAND PASS", "TILT" };
+        static const char* n[numTypes] = { "BELL", "LO SHELF", "HI SHELF", "LO CUT", "HI CUT", "NOTCH", "BAND PASS", "TILT", "FLAT TILT", "ALL PASS" };
         return n[std::clamp (t, 0, numTypes - 1)];
     }
-    inline bool hasGain (int t)  { return t == bell || t == lowShelf || t == highShelf || t == tiltShelf; }
-    inline bool hasSlope (int t) { return t == lowCut || t == highCut; }
+    inline bool hasGain (int t)  { return t == bell || t == lowShelf || t == highShelf || t == tiltShelf || t == flatTilt; }
+    inline bool hasSlope (int t) { return t == lowCut || t == highCut || t == bell; }   // cloche : au-delà de 12 dB/oct, flancs raides
+    inline bool hasQ (int t)     { return t != flatTilt; }
     inline bool canBeDynamic (int t) { return hasGain (t); }
+    // bande dynamique en service : dynamique activée ET plage non nulle (une plage de 0 dB laisse la bande statique)
+    inline bool dynActive (bool dyn, int t, double range) { return dyn && canBeDynamic (t) && std::abs (range) > 0.005; }
 
     constexpr int kNumSlopes = 9;
     inline int slopeDb (int i) { static const int s[kNumSlopes] = { 6, 12, 18, 24, 30, 36, 48, 72, 96 }; return s[std::clamp (i, 0, kNumSlopes - 1)]; }
@@ -52,13 +55,10 @@ namespace qmix
     inline const char* modeName (int m) { static const char* n[numModes] = { "Zero Latency", "Analog", "Linear Phase" }; return n[std::clamp (m, 0, numModes - 1)]; }
 
     //------------------------------------------------------------------ caractère du mode Analog (comportement de console)
-    //  Clean      : les réglages tels quels (Q constant).
-    //  Crisp : égaliseur « 292 Pink Knob » : Q proportionnel au gain sur les cloches (courbes larges
-    //               aux petits gains, Q affiché atteint vers ±18 dB, comme l'égaliseur E au gain maximal) ;
-    //               plateaux plus raides avec léger creux / bosse (undershoot / overshoot) au point de bascule.
-    //  Vintage    : « Q automatically varies with gain on all bands in peaking and shelving modes » (manuel VR
-    //               Legend) : cloches ET plateaux s'élargissent aux petits gains, de façon plus douce que la SSL.
-    //  Interprétation de QMix à partir des documentations (aucune mesure de console fournie).
+    //  Clean   : les réglages tels quels (Q constant).
+    //  Crisp   : Q proportionnel au gain sur les cloches (courbes larges aux petits gains, Q affiché atteint
+    //            vers ±18 dB) ; plateaux plus raides avec léger creux / bosse au point de bascule.
+    //  Vintage : cloches ET plateaux s'élargissent aux petits gains, de façon plus douce que Crisp.
     enum AnalogFlavour { flavourClean = 0, flavourCrisp, flavourVintage, numFlavours };
     inline const char* flavourName (int f) { static const char* n[numFlavours] = { "Clean", "Crisp", "Vintage" }; return n[std::clamp (f, 0, numFlavours - 1)]; }
     inline const char* flavourShort (int f) { static const char* n[numFlavours] = { "ANALOG", "CRISP", "VINTAGE" }; return n[std::clamp (f, 0, numFlavours - 1)]; }
@@ -99,29 +99,92 @@ namespace qmix
     inline double prewarp (double hz, double fs) { return std::tan (kPi * std::min (hz, fs * 0.4999) / fs); }
 
     // Conception analogique d'une bande : fréquence (Hz), gain (dB), Q, type, pente (index)
-    inline Design designAnalog (int type, double hz, double db, double q, int slopeIdx)
+    //  Convention de Q (comme les grands égaliseurs de mixage) : le Q affiché vaut √2 fois le Q « classique »
+    //  des filtres : Q = 1 donne une coupe Butterworth sans bosse, un plateau sans dépassement et une cloche
+    //  d'une octave de large. Mesuré : cloches, plateaux, coupes, notch, passe-bande et tilt suivent tous ce
+    //  rapport (écart < 0,1 dB sur toute la course de Q et de gain).
+    constexpr double kQScale = 0.70710678118654752;
+
+    // plateau haut de Butterworth d'ordre n (gain gHi en amplitude dans l'aigu, 1 dans le grave, moitié du gain
+    // en dB à fc) : pôles et zéros de Butterworth placés de part et d'autre de fc
+    inline void addButterShelf (Design& d, double fc, double gHi, int n)
+    {
+        const double rho = std::pow (gHi, -1.0 / n);                 // rayon des zéros / rayon des pôles
+        const double wp = fc * std::pow (gHi, 1.0 / (2.0 * n));
+        const double c2 = std::pow (gHi, 2.0 / n), c1 = std::pow (gHi, 1.0 / n);
+        if (n & 1)
+        {
+            auto& s = d.s[d.n++]; s.firstOrder = true; s.fn = wp; s.m0 = c1; s.m2 = c1 * (rho - 1.0);
+        }
+        for (int i = 0; i < n / 2; ++i)
+        {
+            const double phi = kPi * (2.0 * i + 1.0) / (2.0 * n);
+            const double k = 2.0 * std::sin (phi);
+            auto& s = d.s[d.n++]; s.firstOrder = false; s.fn = wp; s.k = k;
+            s.m0 = c2; s.m1 = c2 * (k * rho - k); s.m2 = c2 * (rho * rho - 1.0);
+        }
+    }
+
+    // ordre des flancs d'une cloche selon la pente (mesuré : 18 dB/oct ≈ ordre 3 … 96 dB/oct ≈ ordre 14)
+    inline int bellOrder (int slopeIdx)
+    {
+        static const int o[kNumSlopes] = { 0, 0, 3, 4, 4, 5, 7, 11, 14 };
+        return o[std::clamp (slopeIdx, 0, kNumSlopes - 1)];
+    }
+
+    // Conception analogique d'une bande : fréquence (Hz), gain (dB), Q affiché, type, pente (index)
+    inline Design designAnalog (int type, double hz, double db, double qShown, int slopeIdx)
     {
         Design d;
-        q = std::clamp (q, 0.025, 40.0);
+        qShown = std::clamp (qShown, 0.025, 40.0);
+        const double q = qShown * kQScale;
         const double A = std::pow (10.0, db / 40.0);
         auto add2 = [&] (double fn, double k, double m0, double m1, double m2)
         {
             auto& s = d.s[d.n++]; s.firstOrder = false; s.fn = fn; s.k = k; s.m0 = m0; s.m1 = m1; s.m2 = m2;
         };
+        auto addHighShelf = [&] (double f, double gDb, double qq, double scale)
+        {
+            const double a = std::pow (10.0, gDb / 40.0);
+            add2 (f * std::sqrt (a), 1.0 / qq, scale * a * a, scale * (1.0 / qq) * (1.0 - a) * a, scale * (1.0 - a * a));
+        };
         switch (type)
         {
-            case bell:      add2 (hz, 1.0 / (q * A), 1.0, (1.0 / (q * A)) * (A * A - 1.0), 0.0); break;
+            case bell:
+            {
+                const int n = bellOrder (slopeIdx);
+                if (n == 0 || std::abs (db) < 1.0e-6)
+                {
+                    add2 (hz, 1.0 / (q * A), 1.0, (1.0 / (q * A)) * (A * A - 1.0), 0.0);
+                    break;
+                }
+                // flancs raides : deux plateaux de Butterworth aux bords de la bande (bords d'une cloche classique de même Q)
+                const double h = 0.5 / q, r = std::sqrt (1.0 + h * h);
+                const double G = A * A;
+                addButterShelf (d, hz * (r - h), G, n);
+                addButterShelf (d, hz * (r + h), 1.0 / G, n);
+                break;
+            }
             case lowShelf:  add2 (hz / std::sqrt (A), 1.0 / q, 1.0, (1.0 / q) * (A - 1.0), A * A - 1.0); break;
             case highShelf: add2 (hz * std::sqrt (A), 1.0 / q, A * A, (1.0 / q) * (1.0 - A) * A, 1.0 - A * A); break;
             case notch:     add2 (hz, 1.0 / q, 1.0, -1.0 / q, 0.0); break;
             case bandPass:  add2 (hz, 1.0 / q, 0.0, 1.0 / q, 0.0); break;
-            case tiltShelf:                                        // -g/2 en bas, +g/2 en haut, pivot sur la fréquence
+            case allPass:   add2 (hz, 1.0 / q, 1.0, -2.0 / q, 0.0); break;
+            case tiltShelf:                                        // -gain dans le grave, +gain dans l'aigu, pivot sur la fréquence
+                addHighShelf (hz, 2.0 * db, q, std::pow (10.0, -db / 20.0));
+                break;
+            case flatTilt:                                         // pente constante de gain/5 dB par octave, ±gain à ±5 octaves
             {
-                const double a = std::pow (10.0, (db * 0.5) / 40.0);
-                const double kq = 1.0 / std::clamp (q * 0.7071, 0.1, 2.0);
-                const double la = 1.0 / a;
-                add2 (hz / std::sqrt (la), kq, 1.0, kq * (la - 1.0), la * la - 1.0);
-                add2 (hz * std::sqrt (a),  kq, a * a, kq * (1.0 - a) * a, 1.0 - a * a);
+                constexpr int N = 10; constexpr double span = 5.0;
+                const double h = std::pow (10.0, (2.0 * db / N) / 20.0);
+                const double c = std::pow (10.0, -db / 20.0);
+                for (int i = 0; i < N; ++i)
+                {
+                    const double fc = hz * std::pow (2.0, -span + (i + 0.5) * 2.0 * span / N);
+                    auto& s = d.s[d.n++]; s.firstOrder = true; s.fn = fc * std::sqrt (h);
+                    const double sc = i == 0 ? c : 1.0;
+                    s.m0 = sc * h; s.m2 = sc * (1.0 - h);
+                }
                 break;
             }
             case lowCut:
@@ -129,7 +192,7 @@ namespace qmix
             {
                 const bool hp = type == lowCut;
                 const int order = slopeDb (slopeIdx) / 6;
-                const double res = q / 0.70710678118654752;         // Q = 0,707 : Butterworth pur
+                const double res = q / 0.70710678118654752;         // Q affiché = 1 : Butterworth pur
                 if (order & 1)
                 {
                     auto& s = d.s[d.n++]; s.firstOrder = true; s.fn = hz;

@@ -1,5 +1,15 @@
 # QMix - historique des modifications
 
+## 1.3.0 (24 déc. 2026)
+- Q : nouvelle échelle. Q = 1 donne une cloche d'une octave, une coupe sans bosse (Butterworth) et un plateau sans dépassement ; les valeurs de Q d'une cloche, d'un plateau, d'une coupe, d'un notch et d'un passe-bande ont maintenant le même sens que sur les égaliseurs de mixage courants.
+- Tilt Shelf : le gain s'applique entièrement de chaque côté (−gain dans le grave, +gain dans l'aigu), avec une bascule plus douce.
+- Deux nouvelles formes : Flat Tilt (pente régulière sur tout le spectre, gain / 5 dB par octave) et All Pass (ne change que la phase), avec leurs icônes.
+- Cloches : réglage de pente. Jusqu'à 12 dB/oct, cloche classique ; au-delà, flancs de plus en plus raides et fond plat, jusqu'à 96 dB/oct.
+- Pente par défaut des nouvelles bandes : 12 dB/oct.
+- Dynamique : chaque nouvelle bande a sa dynamique prête, sans effet tant que RANGE vaut 0 dB ; DYN active la dynamique avec une plage de −6 dB si RANGE était à 0.
+- Q désactivé visuellement sur Flat Tilt (sans effet).
+- Projets et presets enregistrés avec une version précédente : convertis à l'ouverture, le son reste le même.
+
 ## 1.2.9 (20 déc. 2026)
 - Nom de fabricant « Nine Hands DSP » au lieu de « NINE HANDS | DSP » : REAPER range désormais le plugin dans le dossier « Nine Hands DSP » (il coupait l'ancien nom au « | » et affichait « NINE HANDS »). Les projets existants retrouvent le plugin normalement.
 

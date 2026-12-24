@@ -193,6 +193,31 @@ int main()
         std::cout << "Analog : ecart mesure / courbe " << worst << " dB\n";
     }
 
+    // 2 ter. projets d'avant 1.3.0 : conversion de l'ancienne convention de Q / tilt / pente des cloches
+    {
+        p.loadFactoryPreset (0);
+        const int b0 = p.createBand (1000.0f, -6.0f, qmix::bell);
+        const int b1 = p.createBand (900.0f, -3.0f, qmix::tiltShelf);
+        const int b2 = p.createBand (80.0f, 0.0f, qmix::lowCut);
+        MemoryBlock mb; p.getStateInformation (mb);
+        auto xml = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        auto t = ValueTree::fromXml (*xml); t.removeProperty ("qfmt", nullptr);
+        auto setv = [&] (const String& id, float v) { for (auto c : t) if (c["id"].toString() == id) c.setProperty ("value", v, nullptr); };
+        setv (QmixProcessor::bandId (b0, "q"), 1.0f); setv (QmixProcessor::bandId (b0, "slope"), 3.0f);
+        setv (QmixProcessor::bandId (b1, "q"), 0.7071f); setv (QmixProcessor::bandId (b2, "q"), 0.7071f); setv (QmixProcessor::bandId (b2, "slope"), 3.0f);
+        setv (QmixProcessor::bandId (b0, "dyn"), 0.0f);
+        MemoryBlock old; AudioProcessor::copyXmlToBinary (*t.createXml(), old);
+        p.setStateInformation (old.getData(), (int) old.getSize());
+        auto v0 = p.bandValues (b0), v1 = p.bandValues (b1), v2 = p.bandValues (b2);
+        std::cout << "MIGRATION cloche q " << v0.q << " pente " << v0.slope << " dyn " << v0.dyn << " | tilt gain " << v1.gain << " q " << v1.q
+                  << " | coupe q " << v2.q << " pente " << v2.slope << "\n";
+        // preset utilisateur ancien format (valeurs normalisées, 8 formes)
+        auto pt = p.savePresetTree(); pt.removeProperty ("qfmt", nullptr);
+        pt.setProperty (QmixProcessor::bandId (b1, "type"), 1.0f, nullptr);         // ancienne normalisation : 7/7 = Tilt Shelf
+        p.loadPresetTree (pt, "old");
+        std::cout << "MIGRATION preset : forme bande 2 = " << qmix::typeName (p.bandValues (b1).type) << ", q cloche " << p.bandValues (b0).q << "\n";
+    }
+
     // 3. phase linéaire : latence, symétrie, module = prototype analogique (y compris Mid/Side)
     {
         p.phaseMode = qmix::linearPhase; p.lpQuality = 1;
@@ -211,7 +236,7 @@ int main()
         double asym = 0; for (int k = 1; k < 3000; ++k) asym = jmax (asym, (double) std::abs (imp.getSample (0, peak + k) - imp.getSample (0, peak - k)));
         std::cout << "Linear Phase : latence annoncee " << p.getLatencySamples() << " (attendue " << QmixProcessor::firLength (1) / 2 << "), pic a " << peak << ", asymetrie max " << asym << "\n";
         // L in -> L out = ½(Hm+Hs)Hstereo ; L in -> R out = ½(Hm−Hs)Hstereo
-        const auto bell = qmix::designAnalog (qmix::bell, 12000, 8, 2, 3), sideB = qmix::designAnalog (qmix::bell, 300, -6, 1, 3);
+        const auto bell = qmix::designAnalog (qmix::bell, 12000, 8, 2, 1), sideB = qmix::designAnalog (qmix::bell, 300, -6, 1, 1);
         double worst = 0;
         for (double f : { 100.0, 300.0, 1000.0, 8000.0, 12000.0, 16000.0 })
         {
@@ -315,7 +340,7 @@ int main()
     // 4 quater. menu des formes (icônes de courbe), dessiné hors fenêtre pour contrôle
     {
         std::unique_ptr<QmixEditor> ed (dynamic_cast<QmixEditor*> (p.createEditor()));
-        const int W = 240, H = 8 * 32 + 14;
+        const int W = 240, H = qmix::numTypes * 32 + 14;
         Image im (Image::ARGB, W * 2, H * 2, true);
         Graphics g (im); g.addTransform (AffineTransform::scale (2.0f));
         ed->menuLnf.drawPopupMenuBackground (g, W, H);

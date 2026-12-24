@@ -160,6 +160,7 @@ public:
     void selectBand (int b);
     void showStatus (const juce::String& s);
     void showBandMenu (int band);
+    void toggleDynamic (int band, bool currentlyOn);
     void showMainMenu();
     void showParamMidiMenu (juce::RangedAudioParameter* p, const juce::String& title);
     void showTypeMenu (int band);
