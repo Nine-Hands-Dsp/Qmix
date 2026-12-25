@@ -1247,7 +1247,7 @@ void QmixEditor::showQualityMenu()
     QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Linear Phase", "Quality / latency");
     const double fs = jmax (1.0, proc.currentRate.load());
     for (int i = 0; i < qmix::numLinearQualities; ++i)
-        m.addItem (1 + i, String (qmix::linearQualityName (i)) + "  (" + String (1000.0 * qmix::linearLatency (i, fs) / fs, i < 3 ? 1 : 0) + " ms" + (qmix::linearDynamics (i) ? ")" : ", no dynamics)"), true, proc.lpQuality.load() == i);
+        m.addItem (1 + i, String (qmix::linearQualityName (i)) + "  (" + (i < 3 ? String (1000.0 * qmix::linearLatency (i, fs) / fs, 1) : String (roundToInt (1000.0 * qmix::linearLatency (i, fs) / fs))) + " ms" + (qmix::linearDynamics (i) ? ")" : ", no dynamics)"), true, proc.lpQuality.load() == i);
     m.showMenuAsync (menuAt(), [this] (int r)
     {
         if (r > 0) { proc.lpQuality = r - 1; proc.phaseMode = qmix::linearPhase; display.rebuildCurves(); repaint(); }

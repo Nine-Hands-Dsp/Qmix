@@ -1,5 +1,10 @@
 # QMix - historique des modifications
 
+## 1.5.2 (25 déc. 2026)
+- Fréquences affichées dans le DAW sans chiffres inutiles sous 1 kHz (« 547.7 Hz » au lieu de « 547.7225 Hz »).
+- Q affiché dans le DAW avec trois chiffres après la virgule (« 0.398 » au lieu de « 0.3976354 »).
+- Menu Linear Phase : latences affichées en millisecondes entières pour Very High et Maximum.
+
 ## 1.5.1 (25 déc. 2026)
 - Bandes dynamiques : attaque, retour et genou recalés à toutes les fréquences, tous les Q, toutes les formes et toutes les vitesses (différence audible surtout avec un Q très large, une attaque lente ou un plateau loin de 1 kHz).
 - Bandes dynamiques dans l'aigu : largeur d'écoute plus juste jusqu'en haut du spectre.

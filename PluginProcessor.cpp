@@ -48,8 +48,10 @@ static NormalisableRange<float> logRange (float lo, float hi)
 static String hzText (float v, int)
 {
     if (v >= 1000.0f) return String (v / 1000.0f, v >= 10000.0f ? 1 : 2) + " kHz";
-    return String (v, v < 100.0f ? 1 : 0) + " Hz";
+    return String (v, v < 100.0f ? 2 : 1) + " Hz";
 }
+
+static String qText (float v, int) { return String (v, 3); }
 
 AudioProcessorValueTreeState::ParameterLayout QmixProcessor::createLayout()
 {
@@ -75,7 +77,8 @@ AudioProcessorValueTreeState::ParameterLayout QmixProcessor::createLayout()
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "freq"), 1 }, n + "Frequency", logRange (10.0f, 30000.0f), 1000.0f,
                                                               AudioParameterFloatAttributes().withStringFromValueFunction (hzText)));
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "gain"), 1 }, n + "Gain", NormalisableRange<float> (-30.0f, 30.0f, 0.01f), 0.0f, dB));
-        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "q"), 1 }, n + "Q", logRange (0.025f, 40.0f), 1.0f));
+        grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "q"), 1 }, n + "Q", logRange (0.025f, 40.0f), 1.0f,
+                                                              AudioParameterFloatAttributes().withStringFromValueFunction (qText)));
         grp->addChild (std::make_unique<AudioParameterFloat> (ParameterID { bandId (b, "slope"), 1 }, n + "Slope", NormalisableRange<float> (0.0f, 1.0f), 0.2f,
                                                               AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return qmix_slopeText (v); })
                                                                                              .withValueFromStringFunction ([] (const String& t) { return qmix_slopeFromText (t); })));
