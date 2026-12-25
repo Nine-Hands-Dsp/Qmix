@@ -34,8 +34,8 @@ src = shot("qmix_overview.png")
 k = src.width / 960.0                                  # repère de l'interface : 960 x 540 unités (taille 60 %)
 
 # ---------- capture annotée ----------
-marks = [(1, 352, 23), (2, 663, 23), (3, 906, 23), (4, 70, 80), (5, 690, 196), (6, 248, 425), (7, 258, 368), (8, 556, 368), (9, 703, 372),
-         (10, 14, 509), (11, 214, 509), (12, 410, 509), (13, 790, 472), (14, 878, 472), (15, 708, 472)]
+marks = [(1, 352, 23), (2, 614, 23), (3, 906, 23), (4, 70, 80), (5, 690, 196), (6, 248, 425), (7, 258, 368), (8, 556, 368), (9, 703, 372),
+         (10, 14, 509), (11, 214, 509), (12, 410, 509), (13, 780, 478), (14, 868, 478), (15, 697, 478), (16, 498, 509)]
 ann = src.copy(); dr = ImageDraw.Draw(ann)
 fnt = ImageFont.truetype(os.path.join(FONTS, "Poppins-Bold.ttf"), 22)
 for n, x, y in marks:
@@ -47,10 +47,13 @@ annotated = os.path.join(TMP, "annotated.png"); ann.save(annotated)
 def crop_u(im, box): return im.crop(tuple(int(v * k) for v in box))
 panel_dyn = os.path.join(TMP, "panel_dyn.png"); crop_u(shot("qmix_dyn.png"), (160, 362, 800, 460)).save(panel_dyn)
 curve_dyn = os.path.join(TMP, "curve_dyn.png"); crop_u(shot("qmix_dyn.png"), (560, 150, 940, 380)).save(curve_dyn)
-modes = os.path.join(TMP, "modes.png"); crop_u(shot("qmix_linear.png"), (660, 6, 950, 40)).save(modes)
+modes = os.path.join(TMP, "modes.png"); crop_u(shot("qmix_linear.png"), (612, 6, 950, 40)).save(modes)
 bars = os.path.join(TMP, "bars.png")
 a = crop_u(src, (350, 6, 610, 40)); b = crop_u(shot("qmix_status.png"), (350, 6, 610, 40))
 st_img = Image.new("RGB", (a.width, a.height * 2 + 12), (255, 255, 255)); st_img.paste(a, (0, 0)); st_img.paste(b, (0, a.height + 12)); st_img.save(bars)
+panel_sc = os.path.join(TMP, "panel_sc.png"); crop_u(shot("qmix_sidechain.png"), (160, 280, 800, 460)).save(panel_sc)
+curve_spec = os.path.join(TMP, "curve_spec.png"); crop_u(shot("qmix_spectral_curve.png"), (420, 60, 950, 380)).save(curve_spec)
+chars = os.path.join(TMP, "chars.png"); crop_u(src, (500, 480, 676, 528)).save(chars)
 linear = os.path.join(TMP, "linear.png"); shot("qmix_linear.png").save(linear)
 flav = os.path.join(TMP, "flavours.png")
 _crops = [crop_u(shot("qmix_flavour%d.png" % i), (10, 120, 950, 400)) for i in range(3)]
@@ -113,13 +116,15 @@ f = [NextPageTemplate("p"), Spacer(1, 1), PageBreak()]
 
 # ---------- 1. Présentation ----------
 f.append(P("1. Présentation", "h1"))
-f += [P("<b>QMix</b> est un égaliseur paramétrique de mixage : jusqu'à <b>24 bandes</b> que l'on règle directement sur la courbe, un analyseur de spectre en temps réel, des <b>bandes dynamiques</b> et <b>trois modes de traitement</b> au choix selon ce que l'on attend de la phase et de la latence."),
+f += [P("<b>QMix</b> est un égaliseur paramétrique de mixage : jusqu'à <b>24 bandes</b> que l'on règle directement sur la courbe, un analyseur de spectre en temps réel, des <b>bandes dynamiques</b>, classiques ou <b>spectrales</b>, et <b>quatre modes de traitement</b> au choix selon ce que l'on attend de la phase et de la latence."),
       P("Le moteur a été écrit entièrement pour QMix. Chaque bande est d'abord décrite comme un vrai filtre analogique, puis transposée en numérique selon le mode choisi. La courbe affichée n'est pas une approximation : elle est calculée avec exactement les mêmes filtres que le son, et l'écart mesuré entre les deux est de l'ordre du millième de dB.")]
 f.append(P("Ce que QMix sait faire", "h2"))
 f += bullets(["24 bandes : cloche, plateau bas, plateau haut, coupe-bas, coupe-haut, notch, passe-bande, tilt, avec une pente continue jusqu'à 96 dB/oct et Brickwall sur toutes les formes sauf notch, Flat Tilt et All Pass.",
               "Chaque bande agit en stéréo, sur la gauche, la droite, le Mid ou le Side.",
-              "Modes <b>Zero Latency</b>, <b>Analog</b> (avec le caractère des consoles <b>Crisp</b> ou <b>Vintage</b> au choix) et <b>Linear Phase</b> (section 6).",
-              "Bandes dynamiques : la bande s'enfonce ou se relève toute seule quand le signal dépasse un seuil (section 7).",
+              "Modes <b>Zero Latency</b>, <b>Analog</b> (avec le caractère des consoles <b>Crisp</b> ou <b>Vintage</b> au choix), <b>Natural Phase</b> et <b>Linear Phase</b> (section 6).",
+              "Bandes dynamiques : la bande s'enfonce ou se relève toute seule quand le signal dépasse un seuil, sur toute sa largeur ou seulement là où ça dépasse (<b>Spectral</b>), avec side chain externe ou filtré (section 7).",
+              "<b>Character</b> : une couleur légère, Subtle ou Warm, sur toute la sortie (section 6).",
+              "Du mono au 9.1.6, avec le choix des enceintes par bande (section 4).",
               "Analyseur avant et après l'égaliseur, échelle d'affichage réglable, Gain Scale, sortie, presets, MIDI Learn sur tous les réglages."])
 
 # ---------- 2. Installation ----------
@@ -129,7 +134,7 @@ f.append(P("Téléchargez <b>QMix-VST3-Windows.zip</b>, décompressez-le et copi
 f.append(P("macOS", "h2"))
 f.append(P("Téléchargez <b>QMix-VST3-macOS.zip</b>, décompressez-le et copiez <b>QMix.vst3</b> dans <b>~/Library/Audio/Plug-Ins/VST3</b> (binaire universel Apple Silicon et Intel). Le plugin est signé ad hoc : au premier lancement, autorisez-le si besoin dans Réglages Système &gt; Confidentialité et sécurité."))
 f.append(P("Dans Reaper", "h2"))
-f.append(P("Options &gt; Preferences &gt; Plug-ins &gt; VST : <b>Re-scan</b>. QMix apparaît sous le nom <b>QMix (NINE HANDS | DSP)</b>. Il accepte une piste mono ou stéréo."))
+f.append(P("Options &gt; Preferences &gt; Plug-ins &gt; VST : <b>Re-scan</b>. QMix apparaît sous le nom <b>QMix (NINE HANDS | DSP)</b>. Il accepte une piste mono, stéréo ou surround (jusqu'au 9.1.6), et une entrée de side chain."))
 f.append(PageBreak())
 
 # ---------- 3. Vue d'ensemble ----------
@@ -137,20 +142,21 @@ f.append(P("3. Vue d'ensemble", "h1"))
 f.append(img(annotated, W)); f.append(Spacer(1, 3 * mm))
 ov = [["N°", "Élément", "Rôle"],
       ["1", "Barre de presets", "Flèches : preset précédent / suivant ; clic sur le nom : liste des presets. Devient la ligne d'état pendant un réglage."],
-      ["2", "Mode de traitement", "ZERO LAT, ANALOG (ou CRISP / VINTAGE), LINEAR (section 6). Nouveau clic ou clic droit sur ANALOG : caractère de console ; sur LINEAR : qualité de la phase linéaire."],
+      ["2", "Mode de traitement", "ZERO LAT, ANALOG (ou CRISP / VINTAGE), NATURAL, LINEAR (section 6). Nouveau clic ou clic droit sur ANALOG : caractère de console ; sur LINEAR : qualité de la phase linéaire."],
       ["3", "Power", "Allume ou contourne tout l'égaliseur, en fondu, sans clic."],
       ["4", "Écran", "Grille fréquences / gains, analyseur, courbe de chaque bande et courbe totale (en blanc)."],
       ["5", "Point de bande", "Numéro et couleur de la bande ; se déplace à la souris (section 4)."],
       ["6", "Forme, pente, placement, DYN", "Puces du panneau de la bande sélectionnée (section 5)."],
       ["7", "Panneau de bande", "Apparaît quand une bande est sélectionnée."],
-      ["8", "FREQ, GAIN, Q", "Potards de la bande ; THRESHOLD et RANGE en plus quand la bande est dynamique."],
+      ["8", "FREQ, GAIN, Q", "Potards de la bande ; THRESHOLD et RANGE en plus quand la bande est dynamique, et une seconde rangée avec la flèche (section 7)."],
       ["9", "Marche / suppression", "Coupe la bande (elle garde ses réglages) ou la supprime."],
       ["10", "ANALYZER", "OFF, POST (après l'égaliseur) ou PRE+POST (avant et après)."],
       ["11", "RANGE", "Échelle de l'écran : ±6, ±12, ±24 ou ±30 dB. Ne change pas le son."],
       ["12", "Bandes et latence", "Nombre de bandes utilisées sur 24, latence du mode en cours."],
       ["13", "GAIN SCALE", "Multiplie le gain (et la plage dynamique) de toutes les bandes : 0 à 200 %."],
       ["14", "OUTPUT", "Volume de sortie, −36 à +36 dB."],
-      ["15", "COLOR", "Couleur de console CRISP ou Vintage, 0 à 100 % (actif seulement en Analog CRISP / VINTAGE)."]]
+      ["15", "COLOR", "Couleur de console CRISP ou Vintage, 0 à 100 % (actif seulement en Analog CRISP / VINTAGE)."],
+      ["16", "CHARACTER", "CLEAN, SUBTLE ou WARM : couleur légère sur toute la sortie, dans tous les modes (section 6)."]]
 f.append(table(ov, [9 * mm, 40 * mm, W - 49 * mm]))
 f.append(PageBreak())
 
@@ -175,6 +181,8 @@ f.append(table([["Forme", "Réglages", "Remarques"],
                [36 * mm, 28 * mm, W - 64 * mm]))
 f.append(P("Placement stéréo", "h2"))
 f.append(P("<b>Stereo</b> : les deux canaux. <b>Left</b> / <b>Right</b> : un seul canal. <b>Mid</b> : ce qui est commun aux deux canaux (le centre). <b>Side</b> : la différence (les côtés). Par exemple, un coupe-bas sur le Side à 120 Hz resserre le grave au centre sans toucher au reste. Sur une piste mono, toutes les bandes sont en Stereo."))
+f.append(P("Speakers (surround)", "h2"))
+f.append(P("Sur une piste à plus de deux canaux, chaque bande choisit ses enceintes : clic sur la puce de placement, ou clic droit sur le point &gt; <b>Speakers</b>. <b>All Speakers</b> par défaut, puis All (excl. LFE), LFE, Center, L/R, L/C/R, latérales, arrière, plafond… Seuls les choix présents dans le format de la piste sont proposés. Le placement stéréo agit alors à l'intérieur de chaque paire d'enceintes. En stéréo, ce menu n'apparaît pas."))
 
 # ---------- 5. Panneau ----------
 f.append(P("5. Panneau de la bande", "h1"))
@@ -195,7 +203,7 @@ f.append(P("Caractère du mode Analog : Clean, CRISP, Vintage", "h2"))
 f.append(P("En mode Analog, un nouveau clic sur le bouton (ou un clic droit, ou clic droit &gt; <b>Analog character</b>) choisit la façon dont les bandes réagissent au gain. Le nom du bouton suit le choix : <b>ANALOG</b>, <b>CRISP</b> ou <b>VINTAGE</b>. Le choix est enregistré avec le projet et avec les presets."))
 f.append(table([["Caractère", "Cloches", "Plateaux"],
                 ["Clean", "Q constant : la largeur ne change pas avec le gain.", "Plateau tel que réglé."],
-                ["Crisp", "Égaliseur « 292 Pink Knob » de la Crisp : Q proportionnel. Les petites corrections sont larges, la courbe se resserre en poussant ; le Q affiché est atteint vers ±18 dB (où, d'après les utilisateurs, les courbes E et G se rejoignent). Avec Q = 1 : 2,4 octaves à 3 dB, 1,8 à 9 dB, 1,4 à 18 dB.", "Plus raides, avec le léger creux (undershoot) avant une accentuation et la bosse (overshoot) avant une coupe, typiques de la G : environ −1,3 dB pour un plateau bas de +12 dB."],
+                ["Crisp", "Q proportionnel. Les petites corrections sont larges, la courbe se resserre en poussant ; le Q affiché est atteint vers ±18 dB (où, d'après les utilisateurs, les courbes E et G se rejoignent). Avec Q = 1 : 2,4 octaves à 3 dB, 1,8 à 9 dB, 1,4 à 18 dB.", "Plus raides, avec le léger creux (undershoot) avant une accentuation et la bosse (overshoot) avant une coupe, typiques de la G : environ −1,3 dB pour un plateau bas de +12 dB."],
                 ["Vintage", "Console Vintage : le manuel indique que « le Q varie automatiquement avec le gain sur toutes les bandes, en cloche comme en plateau » (plus de gain, plus de Q). Loi plus douce que la Crisp : 2,1 octaves à 3 dB, 1,7 à 9 dB, 1,4 à 18 dB (Q = 1).", "S'élargissent aussi aux petits gains : plateaux très progressifs et doux, qui retrouvent le Q réglé vers ±18 dB. Q = 4,4 donne le plateau résonant du bouton HI-Q de la console."]],
                [24 * mm, (W - 24 * mm) * 0.58, (W - 24 * mm) * 0.42]))
 f.append(P("Ces caractères reproduisent la façon dont les deux consoles réagissent (largeur selon le gain, forme des plateaux), d'après les documentations des constructeurs et des émulations reconnues ; ce ne sont pas des mesures de consoles réelles. Ils changent les courbes ; la saturation est réglée à part avec COLOR (ci-dessous). Coupe-bas, coupe-haut, notch, passe-bande et tilt ne changent pas. Les plages de fréquences et de gain restent celles de QMix (les consoles vont de ±18 à ±20 dB environ, de 30 Hz à 17 kHz).", "small"))
@@ -207,6 +215,8 @@ f.append(table([["Console", "Ce qui donne la couleur", "Ce que fait QMix"],
                 ["Vintage", "Entrée et sorties à transformateur, nombreux condensateurs de liaison ; la couleur Vintage est attribuée aux transformateurs, qui saturent davantage dans le grave.", "Saturation plus ronde et presque symétrique, renforcée sous 150 Hz : dans le grave, l'harmonique 3 domine. À 50 % et −18 dBFS : H2 ≈ −66 dB à 1 kHz ; à 60 Hz et −12 dBFS : H3 ≈ −56 dB."]],
                [24 * mm, (W - 24 * mm) * 0.48, (W - 24 * mm) * 0.52]))
 f.append(P("Interprétation de QMix à partir des descriptions des circuits, pas une mesure de console réelle. Aucune latence ajoutée : l'anti-repliement est fait sans suréchantillonnage (méthode ADAA). Pas de souffle ajouté. Comme toute saturation, la couleur rend la réponse dépendante du niveau : pour une correction strictement linéaire, mettez COLOR à 0 % ou choisissez Clean.", "small"))
+f.append(P("Natural Phase", "h2"))
+f.append(P("Le niveau et la phase suivent tous les deux le filtre analogique, jusqu'en haut du spectre. C'est le mode Analog, complété par une courte correction : le son reste celui d'un égaliseur analogique, sans l'écart de phase que le numérique ajoute dans l'aigu. La latence est courte et constante : <b>320 échantillons</b> (6,7 ms à 48 kHz, 3,3 ms à 96 kHz), annoncée au DAW. Il n'y a pas de pré-écho gênant comme en Linear Phase. Les bandes dynamiques y fonctionnent normalement."))
 f.append(P("Linear Phase", "h2"))
 f.append(P("L'égaliseur devient un filtre à réponse impulsionnelle finie symétrique, calculé à partir de la réponse analogique exacte de toutes les bandes : <b>aucune rotation de phase</b>, quel que soit le réglage. Utile sur un bus, un mix ou des pistes enregistrées à plusieurs micros, quand on veut corriger sans déplacer les transitoires. Les bandes Mid / Side sont prises en compte exactement (matrice de quatre filtres)."))
 f += bullets(["Il y a une <b>latence</b>, annoncée au DAW qui la compense. Cinq résolutions (à 44,1 ou 48 kHz ; aux fréquences plus hautes, les durées restent les mêmes) : plus elle est haute, plus les coupe-bas raides et les cloches très étroites dans le grave sont précis, et plus la latence est longue.",
@@ -215,13 +225,21 @@ f += bullets(["Il y a une <b>latence</b>, annoncée au DAW qui la compense. Cinq
               "Les <b>bandes dynamiques</b> sont elles aussi à phase linéaire en Low, Medium et High. En Very High et Maximum, elles restent fixes, à leur GAIN.",
               "Changer de mode fait un court fondu d'entrée (40 ms)."])
 
-f.append(table([["Résolution", "Latence", "À 48 kHz", "Pour quoi faire"],
+f.append(KeepTogether(table([["Résolution", "Latence", "À 48 kHz", "Pour quoi faire"],
                 ["Low", "3 072 échantillons", "64 ms", "Corrections dans le médium et l'aigu, la plus courte latence."],
                 ["Medium", "5 120", "107 ms", "Par défaut : le bon choix dans presque tous les cas."],
                 ["High", "9 216", "192 ms", "Cloches étroites et coupe-bas raides sous 60 Hz."],
                 ["Very High", "17 408", "363 ms", "Grave très précis ; sans dynamique."],
                 ["Maximum", "66 560", "1,39 s", "Mastering : même les coupures à 20 Hz sont exactes ; sans dynamique."]],
-               [26 * mm, 36 * mm, 22 * mm, W - 84 * mm]))
+               [26 * mm, 36 * mm, 22 * mm, W - 84 * mm])))
+
+f.append(KeepTogether([P("Character", "h2"), img(chars, 62 * mm), Spacer(1, 2 * mm),
+     P("Une couleur légère sur toute la sortie de l'égaliseur, dans les quatre modes. Elle est faite en suréchantillonnage 2x."),
+     table([["Choix", "Ce que l'on entend"],
+            ["Clean", "Aucune couleur (par défaut)."],
+            ["Subtle", "Des harmoniques très discrètes, qui n'apparaissent que sur les niveaux élevés."],
+            ["Warm", "Une saturation chaude et progressive. Plus une bande accentue, plus elle travaille : +12 dB sur une bande donne déjà une couleur nette, un réglage proche de 0 dB reste presque neutre."]], [24 * mm, W - 24 * mm]),
+     P("Latence ajoutée : 3 échantillons (26 en Linear Phase). CHARACTER et COLOR sont deux réglages différents : COLOR est la couleur de console du mode Analog Crisp ou Vintage.", "small")]))
 
 # ---------- 7. (capture) ----------
 f.append(KeepTogether([Spacer(1, 2 * mm), img(linear, W * 0.9), P("Mode Linear Phase : la latence s'affiche en bas de la fenêtre.", "small")]))
@@ -232,10 +250,27 @@ f.append(P("Une cloche, un plateau ou un tilt peut devenir <b>dynamique</b> (puc
 f += bullets(["<b>THRESHOLD</b> : <b>AUTO</b> par défaut. En AUTO, le seuil suit le niveau de la bande : la dynamique travaille de la même façon sur une prise faible ou forte, et l'attaque comme le retour sont automatiques. Tourner le potard passe en réglage manuel (−90 à 0 dB, niveau de crête mesuré dans la bande ; sous −72 dB, le seuil ne descend plus). <b>Double-clic</b> sur le potard, ou clic droit sur la bande &gt; Dynamics &gt; Auto : retour à AUTO.",
               "<b>RANGE</b> (−30 à +30 dB) : jusqu'où la bande peut aller. Négatif : elle se creuse quand ça dépasse (dé-essage, résonance qui sort, grave qui gonfle). Positif : elle s'accentue quand ça dépasse.",
               "Au-dessus du seuil, la bande bouge de 1 dB pour 1 dB de dépassement, jusqu'à RANGE. Le passage est progressif : le genou est d'autant plus large que RANGE est grande. L'attaque prend quelques millisecondes ; le retour est rapide après un son bref, plus long après un son tenu (environ un tiers de seconde pour perdre les deux tiers du gain). En réglage manuel, clic droit &gt; Dynamics propose une attaque et un retour rapides, moyens ou lents ; les réglages Attack et Release (0 à 100 %) sont aussi dans la liste du DAW.",
-              "La bande écoute <b>l'entrée de QMix</b>, jamais le son déjà corrigé par les autres bandes : bouger une bande ne dérègle pas la dynamique des autres. Une cloche écoute autour de sa fréquence, un plateau tout ce qui est de son côté. En stéréo, le canal le plus fort commande les deux ; en Mid, Side, Left ou Right, la bande n'écoute que ce qu'elle traite.",
+              "La bande écoute <b>l'entrée de QMix</b>, jamais le son déjà corrigé par les autres bandes : bouger une bande ne dérègle pas la dynamique des autres. Une cloche écoute autour de sa fréquence, un plateau tout ce qui est de son côté. En stéréo, le canal le plus fort commande les deux ; en Mid, Side, Left ou Right, la bande n'écoute que ce qu'elle traite. Pour écouter ailleurs ou une autre piste, voir la seconde rangée plus bas.",
               "Le <b>GAIN</b> statique de la bande s'ajoute : une cloche à 0 dB avec RANGE −6 dB ne fait rien tant que le signal reste sous le seuil.",
               "À l'écran : la limite de la plage en pointillés, un trait vertical sous le point jusqu'à la limite, et un anneau autour du point qui se remplit avec le gain dynamique en cours. La courbe totale suit le gain en direct."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(curve_dyn, W * 0.6), P("Bande 5 dynamique à 6,2 kHz : seuil −42 dB, RANGE −7 dB ; elle se creuse ici de 7 dB.", "small")]))
+
+f.append(P("Seconde rangée du panneau", "h2"))
+f.append(P("La petite flèche à droite du panneau ouvre une seconde rangée pour la bande dynamique. Les mêmes choix sont dans clic droit sur le point &gt; <b>Dynamics</b> et <b>Side Chain</b>."))
+f.append(KeepTogether([img(panel_sc, W * 0.82), P("Seconde rangée ouverte. Ici, la bande agit à 6,2 kHz mais écoute de 200 Hz à 1,2 kHz (FREE) : la zone écoutée est teintée à l'écran.", "small")]))
+f += bullets(["<b>ATTACK</b> et <b>RELEASE</b> : 0 % = le plus rapide, 100 % = le plus lent. Sans effet quand THRESHOLD est sur AUTO : l'attaque et le retour sont alors automatiques.",
+              "<b>SC INT / SC EXT</b> : la bande écoute l'entrée de QMix (INT) ou une autre piste (EXT).",
+              "<b>BAND / FREE</b> : en BAND, la bande écoute sa propre zone. En FREE, elle écoute entre <b>SC LOW</b> et <b>SC HIGH</b>, n'importe où dans le spectre.",
+              "<b>Casque</b> : fait entendre ce que la bande écoute, à la place du son. À couper ensuite."])
+f.append(P("Side chain externe dans REAPER", "h2"))
+f.append(P("Passez la piste de QMix à <b>4 canaux</b> (bouton Route). Depuis la piste qui doit commander, faites un envoi vers les canaux <b>3/4</b> de la piste de QMix. Dans QMix, mettez la bande sur <b>SC EXT</b>. Exemple : la grosse caisse creuse la basse à 60 Hz. Si rien n'arrive sur 3/4, la bande ne bouge pas."))
+f.append(P("Spectral", "h2"))
+f.append(P("Une bande dynamique normale monte ou descend d'un bloc. En <b>SPECTRAL</b>, elle est découpée en petites zones et <b>seules celles qui dépassent le seuil bougent</b> : une résonance, un sifflement ou une note qui sort sont retenus, le reste de la bande ne change pas. Il suffit d'une bande large posée sur la zone à surveiller."))
+f.append(KeepTogether([img(curve_spec, W * 0.72), P("Bande 5 en Spectral sur une note tenue : la courbe se creuse seulement sur les harmoniques.", "small")]))
+f += bullets(["<b>DENSITY</b> : finesse des zones. 0 % : zones larges, action douce. 100 % : zones très fines, action très ciblée.",
+              "<b>TILT</b> (en marche par défaut) : compense la pente naturelle de la musique (3 dB par octave), pour que l'aigu soit traité comme le grave.",
+              "<b>THRESHOLD</b> sur AUTO : le seuil suit la zone la plus forte. FREE n'agit pas en Spectral : la bande écoute toujours sa propre zone.",
+              "Une bande en Spectral fait passer <b>tout l'égaliseur en phase linéaire</b> (107 ms de latence à 48 kHz, ou celle de la résolution choisie en Linear Phase), quel que soit le mode affiché. À éviter en prise ; sans problème au mixage. En Linear Phase Very High et Maximum, le Spectral ne fonctionne pas."])
 
 # ---------- 9. Analyseur / affichage ----------
 f.append(P("8. Analyseur, échelle et sortie", "h1"))
@@ -280,16 +315,20 @@ f.append(P("12. Conseils d'utilisation", "h1"))
 f += bullets(["Pour une guitare, placez QMix <b>après</b> Ampire et Impulse pour sculpter le son d'ampli (preset Guitar Cab Tamer), ou <b>avant</b> l'ampli pour préparer le signal (coupe-bas, bosse dans les médiums).",
               "Avec une 7 cordes en Sol ou plus bas, réglez le coupe-bas autour de 40 à 60 Hz plutôt que 80 Hz, pour garder la fondamentale de la corde grave.",
               "Pour une résonance qui ne sort que sur certaines notes, préférez une cloche dynamique (RANGE négatif) à une cloche fixe : le reste du temps, le son n'est pas touché.",
-              "Mode Analog pour le suivi et les prises (aucune latence), Linear Phase pour un bus ou un mix quand la phase compte.",
+              "Mode Analog pour le suivi et les prises (aucune latence), Natural Phase au mixage pour le rendu le plus proche de l'analogique, Linear Phase pour un bus ou un mix quand la phase compte.",
+              "Voix ou cymbales agressives : une cloche large en Spectral vers 3 à 8 kHz, RANGE −6 dB, THRESHOLD sur AUTO.",
               "CRISP pour des retouches larges qui se resserrent quand on pousse (voix, bus, caisse claire) ; Vintage pour des corrections très douces et des plateaux progressifs (grave et air d'un mix) ; Clean pour des corrections précises à Q constant (résonances)."])
 
 # ---------- 14. Caractéristiques ----------
 f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
-    ["Format", "VST3 (Windows 64 bits, macOS universel), mono ou stéréo"],
+    ["Format", "VST3 (Windows 64 bits, macOS universel), mono, stéréo et surround jusqu'au 9.1.6, entrée de side chain"],
     ["Bandes", "24 ; fréquence 10 Hz à 30 kHz, gain ±30 dB, Q 0,025 à 40, pente continue 0 à 96 dB/oct et Brickwall"],
-    ["Modes", "Zero Latency (bilinéaire), Analog (sections calées sur l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
-    ["Latence", "0 en Zero Latency et Analog ; en Linear Phase, à 48 kHz : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High), 1,39 s (Maximum)"],
+    ["Modes", "Zero Latency (bilinéaire), Analog (sections calées sur l'analogique ; caractère Clean, Crisp ou Vintage), Natural Phase (niveau et phase analogiques), Linear Phase (RIF symétrique, fenêtre de Hann)"],
+    ["Latence", "0 en Zero Latency et Analog ; 320 échantillons en Natural Phase (6,7 ms à 48 kHz) ; en Linear Phase, à 48 kHz : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High), 1,39 s (Maximum)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],
+    ["Character", "Clean, Subtle ou Warm, dans tous les modes ; suréchantillonnage 2x, 3 échantillons de latence (26 en Linear Phase)"],
+    ["Spectral", "jusqu'à 128 zones par bande, Density et Tilt réglables ; passe tout l'égaliseur en phase linéaire (Low, Medium ou High)"],
+    ["Side chain", "interne ou externe, zone écoutée libre de 10 Hz à 20 kHz, écoute au casque"],
     ["Dynamique", "écoute l'entrée du plugin, filtrée sur la bande ; 1 dB par dB au-dessus du seuil ; seuil AUTO ou −90 à 0 dB, plage ±30 dB, attaque et retour automatiques ou réglables ; phase linéaire en Low, Medium et High"],
     ["Moteur", "filtres à variables d'état, tout le trajet audio en double précision ; coefficients interpolés échantillon par échantillon quand un réglage bouge (pas de bruit de zipper, même en automation rapide) ; contournement par le DAW compensé en latence"],
     ["Analyseur", "FFT 8 192 points, fenêtre Blackman-Harris, pente 4,5 dB/oct, avant / après"],
