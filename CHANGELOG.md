@@ -1,5 +1,11 @@
 # QMix - historique des modifications
 
+## 1.5.4 (25 déc. 2026)
+- Mode Analog : tous les filtres sont recalés jusqu'en haut du spectre (cloches, plateaux, Low Cut, High Cut, Notch, Band Pass, All Pass, Tilt Shelf). La différence s'entend surtout au-dessus de 5 kHz, sur les coupes, les plateaux résonants, les notchs et les cloches à pente raide.
+- Bandes dynamiques dans l'aigu : profitent des mêmes filtres.
+- Flat Tilt avec beaucoup de gain et une fréquence basse : pente ajustée.
+- Mode Analog, réglages extrêmes : Band Pass au-dessus de 20 kHz et sections très étroites plus réguliers.
+
 ## 1.5.3 (25 déc. 2026)
 - Barre de presets : les flèches ◀ ▶ restent toujours affichées, même pendant un réglage, et un clic agit aussi à ce moment-là.
 - Le menu des presets s'ouvre centré sur la barre.

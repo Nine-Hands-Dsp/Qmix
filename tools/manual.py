@@ -190,7 +190,7 @@ f.append(img(modes, 70 * mm)); f.append(Spacer(1, 2 * mm))
 f.append(P("Zero Latency", "h2"))
 f.append(P("Filtres numériques classiques (transformée bilinéaire, comme la plupart des égaliseurs « zéro latence »). Aucune latence, très léger pour le processeur. Contrepartie : près de la limite de l'audio numérique (la moitié de la fréquence d'échantillonnage), les cloches et plateaux aigus se resserrent. À 44,1 kHz, une cloche de +12 dB réglée à 15 kHz ne monte plus qu'à +3,8 dB à 17 kHz, au lieu des +9,2 dB du filtre analogique."))
 f.append(P("Analog (mode par défaut)", "h2"))
-f.append(P("Aucune latence, mais chaque section de filtre est <b>appariée au filtre analogique d'origine</b> : ses pôles sont transposés exactement, et ses zéros sont calculés pour retrouver la réponse analogique jusqu'à 20 kHz. Pour chaque section, QMix compare plusieurs façons de faire et garde celle qui colle le mieux. Résultat : la même cloche à 15 kHz monte à +8,8 dB à 17 kHz (+9,2 dB en analogique). Sur les réglages courants, l'écart avec l'analogique est inférieur à 0,1 dB ; il reste quelques dB dans les cas extrêmes au-dessus de 15 kHz (pente de 96 dB/oct, cloche très étroite). La phase est celle d'un égaliseur analogique."))
+f.append(P("Aucune latence, mais chaque section de filtre est <b>calée sur le filtre analogique d'origine</b> : son niveau est exact à la fréquence réglée, à 0 Hz et en plusieurs points bien choisis, jusqu'au bord du spectre. Résultat : la même cloche à 15 kHz monte à +9,3 dB à 17 kHz (+9,2 dB en analogique). Dans le grave et le médium, l'écart avec l'analogique est négligeable ; au-dessus de 10 kHz il peut atteindre quelques dixièmes de dB, et quelques dB tout en haut avec une pente de 96 dB/oct ou un Q très élevé. La phase est celle d'un égaliseur analogique."))
 f.append(P("Caractère du mode Analog : Clean, CRISP, Vintage", "h2"))
 f.append(P("En mode Analog, un nouveau clic sur le bouton (ou un clic droit, ou clic droit &gt; <b>Analog character</b>) choisit la façon dont les bandes réagissent au gain. Le nom du bouton suit le choix : <b>ANALOG</b>, <b>CRISP</b> ou <b>VINTAGE</b>. Le choix est enregistré avec le projet et avec les presets."))
 f.append(table([["Caractère", "Cloches", "Plateaux"],
@@ -287,7 +287,7 @@ f += bullets(["Pour une guitare, placez QMix <b>après</b> Ampire et Impulse pou
 f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
     ["Format", "VST3 (Windows 64 bits, macOS universel), mono ou stéréo"],
     ["Bandes", "24 ; fréquence 10 Hz à 30 kHz, gain ±30 dB, Q 0,025 à 40, pente continue 0 à 96 dB/oct et Brickwall"],
-    ["Modes", "Zero Latency (bilinéaire), Analog (sections appariées à l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
+    ["Modes", "Zero Latency (bilinéaire), Analog (sections calées sur l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
     ["Latence", "0 en Zero Latency et Analog ; en Linear Phase, à 48 kHz : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High), 1,39 s (Maximum)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],
     ["Dynamique", "écoute l'entrée du plugin, filtrée sur la bande ; 1 dB par dB au-dessus du seuil ; seuil AUTO ou −90 à 0 dB, plage ±30 dB, attaque et retour automatiques ou réglables ; phase linéaire en Low, Medium et High"],

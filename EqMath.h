@@ -145,14 +145,14 @@ namespace qmix
     //  rapport (écart < 0,1 dB sur toute la course de Q et de gain).
     constexpr double kQScale = 0.70710678118654752;
     // Flat Tilt : bas de la droite (Hz), écart entre deux plateaux (octaves) ; la pente est limitée pour ne jamais pousser de plus
-    // de 30 dB un bord du spectre (20 Hz ou 20 kHz)
-    constexpr double kFlatTiltLow = 3.5355339059, kFlatTiltStep = 2.5;
+    // de 30 dB un bord du spectre (20 Hz ou dix octaves plus haut)
+    constexpr double kFlatTiltEnd = 20480.0, kFlatTiltLow = 3.5355339059, kFlatTiltStep = 2.5;
     constexpr int kFlatTiltSections = 6;
     inline double flatTiltSlope (double hz, double db)                    // dB par octave
     {
         const double s = db / 5.0;
         if (s < 0.0) return hz > 20.0 ? std::max (s, -30.0 / std::log2 (hz / 20.0)) : s;
-        return hz < 20000.0 ? std::min (s, 30.0 / std::log2 (20000.0 / hz)) : s;
+        return hz < kFlatTiltEnd ? std::min (s, 30.0 / std::log2 (kFlatTiltEnd / hz)) : s;
     }
 
     //------------------------------------------------------------------ prototypes de Butterworth d'ordre n quelconque
@@ -335,10 +335,9 @@ namespace qmix
             const auto o = splitBand (k, 1.0, q);
             if (z == 0.0)
             {
-                // numérateur s² / q² partagé en coupe-haut (paire aiguë) et coupe-bas (paire grave) : chaque section
-                // garde un gain proche de 1, même quand la bande couvre tout le spectre
-                addGeneral (d, hz, 0.0, 0.0, o.mag1, 1.0, -2.0 * o.re1, o.mag1);
-                addGeneral (d, hz, 1.0 / (q * q * o.mag1), 0.0, 0.0, 1.0, -2.0 * o.re2, o.mag2);
+                // numérateur s² / q² partagé entre les deux paires : deux passe-bande
+                addGeneral (d, hz, 0.0, 1.0 / q, 0.0, 1.0, -2.0 * o.re1, o.mag1);
+                addGeneral (d, hz, 0.0, 1.0 / q, 0.0, 1.0, -2.0 * o.re2, o.mag2);
                 return;
             }
             addGeneral (d, hz, z, 1.0 / q, z, 1.0, -2.0 * o.re1, o.mag1);
@@ -713,11 +712,13 @@ namespace qmix
     }
 
     // choisit la meilleure façon d'apparier chaque section ; kinds (facultatif) : façon imposée (>= 0) ou retour du choix
-    inline void toMatched (Design& d, double fs, int* kinds = nullptr, bool reuse = false)
+    inline bool matchExact (Section& s, int type, double hz, double q, double fs, bool cascade);
+    inline void toMatched (Design& d, double fs, int* kinds = nullptr, bool reuse = false, int type = -1, double hz = 1000.0, double q = 1.0, bool cascade = false)
     {
         for (int i = 0; i < d.n; ++i)
         {
             const Section an = d.s[i];
+            if (type >= 0 && matchExact (d.s[i], type, hz, q, fs, cascade)) { if (kinds != nullptr) kinds[i] = -1; continue; }
             if (reuse && kinds != nullptr && kinds[i] >= 0)
             {
                 Section t = an;
@@ -739,72 +740,308 @@ namespace qmix
         }
     }
 
-    // conception numérique complète selon le mode (en phase linéaire : sections appariées, pour l'affichage d'appoint)
-    // Section d'ordre 2 dont le niveau est exact à cinq points choisis (0 Hz compris) ; un point répété y donne aussi la pente exacte.
-    // Au carré, une section numérique est un rapport de deux polynômes en p = sin²(w / 2) : cinq conditions, cinq inconnues.
-    inline bool matchPoints (Section& s, double fs, const double (&at)[5])
+    //------------------------------------------------------------------ mode « Analog » : sections au niveau exact en des points choisis
+    //  Au carré, une section numérique d'ordre 2 est un rapport de deux polynômes en p = sin²(w / 2) :
+    //      |H|² = (n0 + n1 p + n2 p²) / (1 + d1 p + d2 p²)
+    //  Le niveau à 0 Hz donne n0 ; quatre conditions de niveau donnent le reste (trois pour un coupe-bas, dont n0 = n1 = 0).
+    //  Le niveau imposé à fs / 2 est celui de l'analogique à la fréquence « top » : s'il n'existe pas de filtre stable avec
+    //  top = fs / 2, top descend jusqu'à la limite du possible.
+    struct Quads { double n0, n1, n2, d1, d2; };
+
+    // système N x N (pivot partiel, colonnes mises à l'échelle)
+    template <int N> inline bool solveLinear (double (&M)[N][N + 1], double (&x)[N])
     {
-        const double A = s.m0 + s.m2, B = s.m0 * s.k + s.m1;
-        double M[5][6];
-        for (int i = 0; i < 5; ++i)
+        double scale[N];
+        for (int c = 0; c < N; ++c) { double m = 0; for (auto& r : M) m = std::max (m, std::abs (r[c])); if (! (m > 0) || ! std::isfinite (m)) return false; scale[c] = 1.0 / m; for (auto& r : M) r[c] *= scale[c]; }
+        for (int c = 0; c < N; ++c)
         {
-            const bool slope = i > 0 && at[i] == at[i - 1];
-            const double w = 2.0 * kPi * at[i] / fs, p = phi1 (w), W = (at[i] / s.fn) * (at[i] / s.fn);
-            const double x = A - s.m0 * W, y = 1.0 - W, N = x * x + B * B * W, D = y * y + s.k * s.k * W, v = N / D;
-            double* r = M[i];
-            if (! slope) { r[0] = 1; r[1] = p; r[2] = p * p; r[3] = -v * p; r[4] = -v * p * p; r[5] = v; continue; }
-            const double dv = ((B * B - 2.0 * s.m0 * x) * D - N * (s.k * s.k - 2.0 * y)) / (D * D);
-            const double dW = w > 1.0e-9 ? 4.0 * W / (w * std::sin (w)) : 4.0 * std::pow (fs / (2.0 * kPi * s.fn), 2.0), d = dv * dW;
-            r[0] = 0; r[1] = 1; r[2] = 2.0 * p; r[3] = -v - p * d; r[4] = -2.0 * p * v - p * p * d; r[5] = d;
-        }
-        double scale[5];
-        for (int c = 0; c < 5; ++c) { double m = 0; for (auto& r : M) m = std::max (m, std::abs (r[c])); if (! (m > 0)) return false; scale[c] = 1.0 / m; for (auto& r : M) r[c] *= scale[c]; }
-        for (int c = 0; c < 5; ++c)
-        {
-            int b = c; for (int i = c + 1; i < 5; ++i) if (std::abs (M[i][c]) > std::abs (M[b][c])) b = i;
-            if (std::abs (M[b][c]) < 1.0e-14) return false;
+            int b = c; for (int i = c + 1; i < N; ++i) if (std::abs (M[i][c]) > std::abs (M[b][c])) b = i;
+            if (std::abs (M[b][c]) < 1.0e-15) return false;
             if (b != c) std::swap (M[b], M[c]);
-            for (int i = 0; i < 5; ++i) if (i != c) { const double k = M[i][c] / M[c][c]; for (int j = c; j < 6; ++j) M[i][j] -= k * M[c][j]; }
+            for (int i = 0; i < N; ++i) if (i != c) { const double k = M[i][c] / M[c][c]; for (int l = c; l <= N; ++l) M[i][l] -= k * M[c][l]; }
         }
-        double q[5]; for (int c = 0; c < 5; ++c) q[c] = scale[c] * M[c][5] / M[c][c];
-        // polynôme en p -> coefficients à phase minimale
-        auto factor = [] (double c0, double c1, double c2, double (&o)[3])
-        {
-            const double e = c0 + c1 + c2;                                   // niveau à fs / 2, au carré
-            if (! (c0 >= 0.0 && e >= 0.0)) return false;
-            const double r0 = std::sqrt (c0), r1 = std::sqrt (e), h = 0.5 * (r0 + r1), t = h * h - 0.25 * c2;
-            if (! (t >= 0.0)) return false;
-            o[0] = 0.5 * (h + std::sqrt (t)); o[1] = 0.5 * (r0 - r1);
-            if (! (o[0] > 0.0)) return false;
-            o[2] = 0.25 * c2 / (4.0 * o[0]);
-            return true;
-        };
-        double b[3], a[3];
-        if (! factor (q[0], q[1], q[2], b) || ! factor (1.0, q[3], q[4], a)) return false;
-        if (s.m0 + s.m2 < 0.0) for (auto& v : b) v = -v;
-        const double a1 = a[1] / a[0], a2 = a[2] / a[0];
-        if (! (std::abs (a2) < 0.9999999 && std::abs (a1) < 1.0 + a2)) return false;
-        biquadToSvf (s, b[0] / a[0], b[1] / a[0], b[2] / a[0], a1, a2);
+        for (int c = 0; c < N; ++c) { x[c] = scale[c] * M[c][N] / M[c][c]; if (! std::isfinite (x[c])) return false; }
         return true;
     }
 
-    // cloche, plateau ou tilt classique (12 dB/oct) : points où le niveau est exact ; false si cette méthode ne convient pas
-    // (cloche trop haute, plateau résonant ou très doux)
-    inline bool matchClassic (Section& s, int type, double hz, double q, double fs)
+    // polynômes -> SVF à phase minimale ; false si l'un des deux s'annule entre 0 et fs / 2
+    inline bool quadsToSvf (Section& s, const Quads& q)
     {
-        const Section an = s;
-        if (type == bell)
+        const double D1 = 1.0 + q.d1 + q.d2, N1 = q.n0 + q.n1 + q.n2;
+        if (! (D1 > 1.0e-14) || ! (N1 >= 0.0) || ! (q.n0 >= 0.0)) return false;
+        const double r1 = std::sqrt (D1), R0 = std::sqrt (q.n0), R1 = std::sqrt (N1);
+        const double dk = 2.0 + 2.0 * r1 + q.d1, nk = 2.0 * q.n0 + q.n1 + 2.0 * R0 * R1;
+        if (! (dk > 0.0) || ! (nk >= -1.0e-12 * (q.n0 + std::abs (q.n1)))) return false;
+        s.firstOrder = false; s.g = 1.0 / std::sqrt (r1); s.k = s.g * std::sqrt (dk);
+        s.m0 = R1 / r1; s.m2 = R0 - s.m0; s.m1 = s.g * std::sqrt (std::max (0.0, nk)) - s.m0 * s.k;
+        return std::isfinite (s.g) && std::isfinite (s.k) && std::isfinite (s.m0) && std::isfinite (s.m1) && std::isfinite (s.m2) && s.k > 1.0e-7;
+    }
+
+    // Quatre conditions : niveau exact aux fréquences at[0..2], et à fs / 2 celui de l'analogique à top.
+    // an (f) : |H|² analogique ; dc : |H|² à 0 Hz (0 : passe-bande)
+    template <typename Analog> inline bool matchFour (Section& s, double fs, const double (&at)[3], double top, double dc, Analog&& an)
+    {
+        const double ny = 0.5 * fs, p0 = phi1 (2.0 * kPi * at[2] / fs);
+        auto attempt = [&] (double t, Section& out)
         {
-            if (hz > 0.37 * fs) return false;
-            if (! matchPoints (s, fs, { 0.0, 0.2 * hz, 0.96 * hz, hz, 0.419 * fs })) { s = an; return false; }
-        }
-        else if (std::abs (std::log (q)) > 0.25 || ! matchPoints (s, fs, { 0.0, 0.0, 0.5 * hz, 0.5 * hz, 0.5 * fs })) { s = an; return false; }
-        for (const double f : { 0.1 * fs, 0.25 * fs, 0.35 * fs, 0.42 * fs })   // contrôle : jamais loin de l'analogique
+            double M[4][5], x[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                const double p = i < 3 ? phi1 (2.0 * kPi * at[i] / fs) / p0 : 1.0 / p0, v = an (i < 3 ? at[i] : t), w = 1.0 / std::max (1.0e-300, v);
+                M[i][0] = w; M[i][1] = p * w; M[i][2] = -1.0; M[i][3] = -p; M[i][4] = (1.0 - dc * w) / p;
+            }
+            if (! solveLinear<4> (M, x)) return false;
+            return quadsToSvf (out, { dc, x[0] / p0, x[1] / (p0 * p0), x[2] / p0, x[3] / (p0 * p0) });
+        };
+        Section o = s;
+        if (attempt (top, o)) { s = o; return true; }
+        double hi = top, lo = 0.0; Section ok = s;
+        for (double t = top - 0.02 * ny; t > 0.5 * ny; t -= 0.02 * ny) { o = s; if (attempt (t, o)) { lo = t; ok = o; break; } hi = t; }
+        if (! (lo > 0.0)) return false;
+        for (int i = 0; i < 12; ++i) { const double t = 0.5 * (lo + hi); o = s; if (attempt (t, o)) { lo = t; ok = o; } else hi = t; }
+        s = ok; return true;
+    }
+
+    // 1er ordre : w² est remplacé par W(p) = (h1 p + h2 p²) / (1 + l1 p + l2 p²), quasi exact de 0 à fs / 2 ; la section passe à l'ordre 2
+    inline bool matchFirst (Section& s, double fs)
+    {
+        constexpr double l1 = -1.26605395, l2 = 0.29371825, h1 = 4.0, h2 = -3.72696439;
+        const double w = 2.0 * kPi * s.fn / fs, c = 1.0 / (w * w), A = s.m0 + s.m2, A2 = A * A, B2 = s.m0 * s.m0 * c, sign = A < 0.0 || (A == 0.0 && s.m0 < 0.0) ? -1.0 : 1.0;
+        Section o = s;
+        if (! quadsToSvf (o, { A2, A2 * l1 + B2 * h1, A2 * l2 + B2 * h2, l1 + c * h1, l2 + c * h2 })) return false;
+        o.m0 *= sign; o.m1 *= sign; o.m2 *= sign;
+        s = o; return true;
+    }
+
+    // cloche classique : (s² + k A s + 1) / (s² + k / A s + 1)
+    inline bool matchBell (Section& s, double fs)
+    {
+        const double hz = s.fn, q = std::sqrt (2.0 / (s.k * (s.m0 * s.k + s.m1)));
+        const double ny = 0.5 * fs, x1 = std::clamp (1.0 - 1.0 / q, 0.2, 0.9), base = std::min (hz, ny);
+        const double kp2 = s.k * s.k, kz = s.m0 * s.k + s.m1, kz2 = kz * kz;
+        auto an = [&] (double f) { const double W = (f / hz) * (f / hz), y = (1.0 - W) * (1.0 - W); return (y + kz2 * W) / (y + kp2 * W); };
+        return matchFour (s, fs, { x1 * base, (x1 + 0.95 * (1.0 - x1)) * base, std::min (hz, 0.98 * ny) }, std::clamp (1.2 * hz, 0.9 * ny, ny), 1.0, an);
+    }
+
+    // coupe-haut (section d'ordre 2)
+    inline bool matchLowPass (Section& s, double fs)
+    {
+        const double ny = 0.5 * fs, k2 = s.k * s.k, f0 = s.fn, G = s.m2 * s.m2, pk = std::max (0.5, std::sqrt (std::max (0.0, 1.0 - 0.5 * k2)));
+        const double base = std::min (f0, ny);
+        auto an = [&] (double f) { const double W = (f / f0) * (f / f0); return G / ((1.0 - W) * (1.0 - W) + k2 * W); };
+        return matchFour (s, fs, { 0.5 * pk * base, pk * base, std::min (f0, 0.98 * ny) }, ny, G, an);
+    }
+
+    // coupe-bas (section d'ordre 2) : numérateur (1 - 1/z)²
+    inline bool matchHighPass (Section& s, double fs)
+    {
+        const double ny = 0.5 * fs, k2 = s.k * s.k, f0 = s.fn, G = s.m0 * s.m0, z2 = 1.0 - 0.5 * k2;
+        double at[3] = { 0.0, std::min (f0, 0.7 * ny), ny }, top = ny;
+        if (z2 > 1.0e-6)                                          // section résonante, pic à f0 / z
         {
-            const std::complex<double> sj (0.0, prewarp (f, fs) / s.g);
-            const double r = std::abs (s.m0 + (s.m1 * sj + s.m2) / (sj * sj + s.k * sj + 1.0)) / std::abs (sectionAnalog (an, f));
-            if (! (r > 0.9 && r < 1.12)) { s = an; return false; }
+            const double z = std::sqrt (z2), pk = f0 / z, r = pk / ny;
+            at[1] = r < 1.0 ? f0 / (1.0 - z2 + z2 * z) : 1.0 / ((1.0 - z2) / at[1] + z2 / ny);
+            if (r < 1.0) top = std::min (1.0, 0.81972559 - 0.2314928 * r + 0.38581249 * r * r) * ny;
         }
+        at[0] = (s.k > 3.0 ? 0.02 : 0.2) * at[1];
+        auto inv = [&] (double f) { const double W = (f0 / f) * (f0 / f); return ((1.0 - W) * (1.0 - W) + k2 * W) / G; };      // 1 / |H|²
+        const double p0 = phi1 (2.0 * kPi * at[1] / fs);
+        double M[3][4], x[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            const double p = phi1 (2.0 * kPi * at[i] / fs) / p0, v = inv (i < 2 ? at[i] : top);
+            M[i][0] = p * p * v; M[i][1] = -p; M[i][2] = -p * p; M[i][3] = 1.0;
+        }
+        return solveLinear<3> (M, x) && quadsToSvf (s, { 0.0, 0.0, x[0] / (p0 * p0), x[1] / p0, x[2] / (p0 * p0) });
+    }
+
+    // passe-bande classique
+    inline bool matchBandPass (Section& s, double fs, bool cascade)
+    {
+        const double hz = s.fn, q = 1.41421356237309505 / s.k;
+        const double ny = 0.5 * fs, k2 = s.k * s.k, base = std::min (hz, 0.98 * ny), G = s.m1 * s.m1 / k2;
+        const double x2 = q >= 1.0 ? 0.999 : std::max (0.6, 0.999 - 0.24474 * (1.0 - q) / 0.7);
+        // niveau à fs / 2 : celui de l'analogique un peu plus bas, sauf pour une bande proche du haut du spectre
+        const double near = std::clamp ((hz / ny - 0.6) / 0.1, 0.0, 1.0);
+        const double top = cascade ? (0.9 + 0.09 * near) * ny : std::clamp (1.22 * hz, 0.85 * ny, ny);
+        auto an = [&] (double f) { const double W = (f / hz) * (f / hz); return G * k2 * W / ((1.0 - W) * (1.0 - W) + k2 * W); };
+if (hz > 0.98 * ny)                                      // sommet hors du spectre : pente exacte à 0 Hz, niveau exact en trois points
+        {
+            const double n1 = G * k2 * 4.0 / ((2.0 * kPi * hz / fs) * (2.0 * kPi * hz / fs));
+            for (double top = 1.0; top > 0.6; top -= 0.04)
+            {
+                double M[3][4], x[3]; Section o = s;
+                const double at[3] = { 0.4 * ny, 0.7 * ny, ny };
+                for (int i = 0; i < 3; ++i) { const double p = phi1 (2.0 * kPi * at[i] / fs), v = an (i < 2 ? at[i] : top * ny); M[i][0] = p * p; M[i][1] = -v * p; M[i][2] = -v * p * p; M[i][3] = v - n1 * p; }
+                if (solveLinear<3> (M, x) && quadsToSvf (o, { 0.0, n1, x[0], x[1], x[2] })) { s = o; return true; }
+            }
+            return false;
+        }
+        return matchFour (s, fs, { 0.01 * base, x2 * base, base }, top, 0.0, an);
+    }
+
+    // notch : creux exact à f0 ; largeur près du creux et niveau à fs / 2 d'après une table (f0 / Nyquist : 0,042 0,208 0,417 0,625 0,833 ; Q : 0,3 1 4)
+    inline bool matchNotch (Section& s, double fs)
+    {
+        static const double R2[5] = { 0.001736, 0.043402, 0.173607, 0.390617, 0.694409 }, LQ[3] = { -1.2026, 0.0, 1.386169 };
+        static const double F[5][3] = { { 0.780267, 0.780295, 0.780397 }, { 0.791171, 0.793079, 0.794693 }, { 0.817288, 0.824775, 0.831921 }, { 0.852883, 0.866380, 0.880743 }, { 0.906377, 0.919687, 0.936796 } };
+        static const double W[5][3] = { { -2.38, -3.64, -5.77 }, { -2.10569, -3.32100, -5.45458 }, { -1.41074, -2.51190, -4.64150 }, { -0.81540, -1.77279, -3.79410 }, { -0.04564, -0.77845, -2.47830 } };
+        const double ny = 0.5 * fs, f0 = s.fn, r = f0 / ny, k2 = s.k * s.k, lq = std::log (1.41421356237309505 / s.k);
+        if (r > 0.96) return false;
+        const double x = std::min (r * r, 0.80), y = std::clamp (lq, LQ[0], LQ[2]);
+        auto table = [&] (const double (&T)[5][3], double extend)
+        {
+            double c[3] = {};
+            for (int j = 0; j < 3; ++j) for (int i = 0; i < 5; ++i) { double w = T[i][j]; for (int l = 0; l < 5; ++l) if (l != i) w *= (x - R2[l]) / (R2[i] - R2[l]); c[j] += w; }
+            double v = 0; for (int j = 0; j < 3; ++j) { double w = c[j]; for (int l = 0; l < 3; ++l) if (l != j) w *= (y - LQ[l]) / (LQ[j] - LQ[l]); v += w; }
+            return v + extend * (lq - y);
+        };
+        const double F1 = table (F, 0.0), h = std::exp (table (W, -1.4)) * r * r * r * r;
+        const double w0 = kPi * r, p0 = phi1 (w0), half = 0.5 * w0, t = half / std::tan (half);
+        const double D0 = k2 * t * t * std::exp (h), O2 = (F1 * ny / f0) * (F1 * ny / f0), an = (1.0 - O2) * (1.0 - O2) / ((1.0 - O2) * (1.0 - O2) + k2 * O2);
+        const double N1 = (1.0 - 1.0 / p0) * (1.0 - 1.0 / p0), D1 = N1 / an;                         // D (p0) = D0, D (1) = D1
+        const double d2 = (D1 - 1.0 - (D0 - 1.0) / p0) / (1.0 - p0), d1 = D1 - 1.0 - d2, G = s.m0;
+        if (! quadsToSvf (s, { 1.0, -2.0 / p0, 1.0 / (p0 * p0), d1, d2 })) return false;
+        s.m1 = -s.m0 * s.k;                                                                          // creux parfait
+        s.m0 *= G; s.m1 *= G; s.m2 *= G;
+        return true;
+    }
+
+    // paire d'un plateau : zéros et pôles de même amortissement, de part et d'autre de f0
+    inline bool isShelfSection (const Section& s)
+    {
+        const double n2 = s.m0, n1 = s.m0 * s.k + s.m1, n0 = s.m0 + s.m2;
+        return ! s.firstOrder && n2 > 1.0e-9 && n0 > 1.0e-9 && std::abs (n1 / std::sqrt (n0 * n2) - s.k) < 1.0e-6 * s.k;
+    }
+    inline bool matchShelf (Section& s, double fs, bool tilt)
+    {
+        const double ny = 0.5 * fs, n2 = s.m0, n1 = s.m0 * s.k + s.m1, n0 = s.m0 + s.m2, k = s.k;
+        const double rr = std::sqrt (std::sqrt (n0 / n2)), f0 = s.fn * rr;                  // zéros à f0 r, pôles à f0 / r (r² = rr²)
+        auto an = [&] (double f) { const double W = (f / s.fn) * (f / s.fn), u = n0 - n2 * W, v = 1.0 - W; return (u * u + n1 * n1 * W) / (v * v + k * k * W); };
+        const double x1 = 1.0 - 0.5 * k;
+        double at[3], top = ny;
+        if (2.0 - k * k > 1.0e-6)                                 // résonant : bosse à x f0, creux à f0 / x
+        {
+            const double r2 = rr * rr, c = (r2 + 1.0 / r2) / (2.0 - k * k), x = std::sqrt (c - std::sqrt (std::max (0.0, c * c - 1.0))), dip = f0 / x;
+            const double base = std::min (x * f0, 0.97 * ny);
+            if (tilt || dip >= ny)
+            {
+                const double y = std::clamp (dip >= ny ? x1 - 0.25 : x1, 0.2, 0.9);
+                at[0] = y * base; at[1] = (y + 0.95 * (1.0 - y)) * base; at[2] = base;
+            }
+            else
+            {
+                const double r = dip / ny;
+                at[0] = (1.0 - 0.025 * k) * base; at[1] = base; at[2] = std::min (dip, 0.83 * ny);
+                top = std::max (0.7796, 0.77 + 0.19345 * r * r) * ny;
+            }
+        }
+        else if (tilt) { const double base = std::min (f0, 0.98 * ny); at[0] = 0.05 * base; at[1] = 0.5 * base; at[2] = base; }
+        else
+        {
+            const double over = std::max (0.0, f0 / ny - 0.83), y = std::clamp (x1 - 0.958 * over * std::sqrt (over), 0.2, 0.9), base = 0.5 * f0;
+            at[0] = y * base; at[1] = (y + 0.95 * (1.0 - y)) * base; at[2] = base;
+        }
+        return matchFour (s, fs, at, top, n0 * n0, an);
+    }
+
+    // demi-cloche d'une cloche à pente raide : une bosse, parfois un creux, de part et d'autre de la fréquence hz de la bande (Q classique q)
+    inline bool matchBellSide (Section& s, double hz, double q, double fs)
+    {
+        const double ny = 0.5 * fs, fn = s.fn;
+        double n2 = s.m0, n1 = s.m0 * s.k + s.m1, n0 = s.m0 + s.m2;
+        if (s.firstOrder || ! (n2 > 0.0 && n1 > 0.0 && n0 > 0.0)) return false;
+        const double a = n2 * n2, b = n1 * n1 - 2.0 * n0 * n2, c = n0 * n0, e = s.k * s.k - 2.0;
+        const bool upper = fn * std::sqrt (std::sqrt (n0 / n2)) > hz, inv = upper ? n0 < n2 : n0 > n2;      // inv : la cloche creuse, on apparie l'inverse
+        auto an = [&] (double f) { const double X = (f / fn) * (f / fn), N = (a * X + b) * X + c, D = (X + e) * X + 1.0; return inv ? D / N : N / D; };
+        // extrema de |H|²
+        const double A = a * e - b, B = a - c, C = b - e * c, disc = B * B - A * C;
+        double bump = 0.0, dip = 0.0;
+        if (disc < 0.0) return false;
+        for (const double sg : { 1.0, -1.0 })
+        {
+            const double h = -(B + (B >= 0.0 ? 1.0 : -1.0) * std::sqrt (disc)), X = sg > 0.0 ? h / (std::abs (A) > 1.0e-300 ? A : 1.0e-300) : (h != 0.0 ? C / h : -1.0);
+            if (! (X > 1.0e-12 && X < 1.0e12)) continue;
+            const double f = fn * std::sqrt (X);
+            if (an (f) > std::max (an (0.0), an (1.0e7 * fn))) bump = f; else dip = f;
+        }
+        if (! (bump > 0.0) || bump > 0.97 * ny) return false;
+        double at[3], top = ny;
+        const double edge = std::asinh (0.5 / q), kz = (inv ? s.k : n1 / std::sqrt (n0 * n2));
+        if (upper && dip > 0.0 && dip < ny)      { at[0] = 0.9988 * bump; at[1] = bump; at[2] = std::min (dip, 0.83 * ny); top = std::min (1.0, 0.7990 + 0.1493 * (dip / ny) * (dip / ny)) * ny; }
+        else if (upper)                          { at[0] = bump * std::exp (-1.102 * edge); at[1] = bump * std::exp (-0.377 * edge); at[2] = bump; }
+        else if (dip > 0.0 && kz < 0.92)         { at[0] = 0.9988 * dip; at[1] = dip; at[2] = bump; top = (0.7992 + 0.1185 * (bump / ny) * (bump / ny)) * ny; }
+        else                                     { at[0] = bump * std::exp (-4.9 * edge); at[1] = bump * std::exp (-3.84 * edge); at[2] = hz * std::exp (-std::asinh (0.36055 / q)); }
+        Section o = s;
+        if (! matchFour (o, fs, at, top, inv ? 1.0 / c : c, an)) return false;
+        if (inv)
+        {
+            const double z2 = o.m0, z1 = o.m0 * o.k + o.m1, z0 = o.m0 + o.m2, r = std::sqrt (z0 / z2);
+            if (! (z2 > 0.0 && z0 > 0.0 && z1 > 0.0)) return false;
+            const double k = o.k; o.g *= r; o.k = z1 / std::sqrt (z0 * z2); o.m0 = 1.0 / z2; o.m1 = k * r / z0 - o.m0 * o.k; o.m2 = 1.0 / z0 - o.m0;
+        }
+        s = o; return true;
+    }
+
+    inline bool isBellSection (const Section& s) { return ! s.firstOrder && std::abs (s.m0 - 1.0) < 1.0e-9 && std::abs (s.m2) < 1.0e-9 && s.m0 * s.k + s.m1 > 0.0; }
+
+    // vrai si, de 0 à 0,8 x fs / 2, la section ne s'écarte nulle part de son modèle analogique de plus de maxDb,
+    // tolérance réduite dans le grave et le médium (0,05 dB tout en bas)
+    // (tiny : niveau, au carré et par rapport au sommet, sous lequel l'écart ne compte plus)
+    inline bool staysClose (const Section& an, const Section& dg, double fs, double maxDb, double tiny)
+    {
+        struct Grid { double f[16], t2[16]; Grid() { for (int i = 0; i < 16; ++i) { f[i] = i < 15 ? 0.4 * std::exp2 (-0.65 * i) : 2.0e-5; const double t = std::tan (kPi * f[i]); t2[i] = t * t; } } };
+        static const Grid grid;
+        static const double around[7] = { -0.1625, -0.0834, -0.0305, 0.0, 0.0296, 0.0770, 0.1570 };     // ln (f / centre), pour une résonance de Q 1
+        const double n2 = an.m0, n1 = an.firstOrder ? 0.0 : an.m0 * an.k + an.m1, n0 = an.m0 + an.m2, ig2 = 1.0 / (dg.g * dg.g), ifn2 = 1.0 / (an.fn * an.fn);
+        const double top = std::max ({ std::abs (n2), std::abs (n0), an.firstOrder ? 0.0 : std::abs (n1) / an.k }), floor = tiny * top * top;
+        const double z2 = dg.m0, z1 = dg.m0 * dg.k + dg.m1, z0 = dg.m0 + dg.m2, n12 = n1 * n1, z12 = z1 * z1, ak2 = an.k * an.k, dk2 = dg.k * dg.k;
+        auto close = [&] (double f, double t2)
+        {
+            const double X = f * f * ifn2, T = t2 * ig2, u = n0 - n2 * X, v = 1.0 - X, U = z0 - z2 * T, V = 1.0 - T;
+            const double a = floor + (an.firstOrder ? (n0 * n0 + n2 * n2 * X) / (1.0 + X) : (u * u + n12 * X) / (v * v + ak2 * X));
+            const double h = floor + (U * U + z12 * T) / (V * V + dk2 * T);
+            const double x = f / (0.15 * fs), y = 0.2302585 * std::min (maxDb, 0.05 + maxDb * x * std::sqrt (x)), hi = 1.0 + y * (1.0 + y * (0.5 + y / 6.0));
+            return h < a * hi && a < h * hi;                                      // faux aussi pour une valeur non finie
+        };
+        for (int i = 0; i < 16; ++i) if (! close (grid.f[i] * fs, grid.t2[i])) return false;
+        auto closeAround = [&] (double centre, double q)
+        {
+            if (centre > 0.48 * fs) return true;
+            const double e = 1.0 / std::sqrt (std::clamp (q, 1.0, 100.0));
+            for (const double l : around)
+            {
+                const double x = l * e, f = centre * (1.0 + x * (1.0 + 0.5 * x));
+                if (f > 0.4 * fs) break;
+                const double t = std::tan (kPi * f / fs);
+                if (! close (f, t * t)) return false;
+            }
+            return true;
+        };
+        if (! closeAround (an.fn, an.firstOrder ? 1.0 : 1.0 / an.k)) return false;
+        return n2 * n0 <= 0.0 || std::abs (n0 - n2) < 1.0e-9 * top || closeAround (an.fn * std::sqrt (n0 / n2), std::min (30.0, std::sqrt (n0 * n2) / std::max (1.0e-9, std::abs (n1))));
+    }
+
+    // section exacte si elle est d'une des formes connues ; false : à apparier autrement
+    inline bool matchExact (Section& s, int type, double hz, double q, double fs, bool cascade)
+    {
+        const Section an = s; bool ok = false;
+        if (s.firstOrder) ok = matchFirst (s, fs);
+        else switch (type)
+        {
+            case bell:       ok = isBellSection (s) ? matchBell (s, fs) : matchBellSide (s, hz, q, fs); break;
+            case highCut:    ok = isLpSection (s) && matchLowPass (s, fs); break;
+            case lowCut:     ok = isHpSection (s) && matchHighPass (s, fs); break;
+            case bandPass:   ok = s.m0 == 0.0 && s.m2 == 0.0 && matchBandPass (s, fs, cascade); break;
+            case lowShelf: case highShelf: case tiltShelf: ok = isShelfSection (s) && matchShelf (s, fs, type == tiltShelf && ! cascade); break;
+            case notch:      ok = matchNotch (s, fs); break;
+            case allPass:    s.g = prewarp (s.fn, fs); return true;
+            default: break;
+        }
+        if (! ok) { s = an; return false; }
+        // contrôle : sous 0,8 x fs / 2, une section ne s'écarte jamais de l'analogique plus que ce que la règle prévoit
+        static const double limit[numTypes] = { 0.6, 1.0, 1.0, 1.7, 1.3, 1.1, 1.2, 1.0, 1.0, 1.0 };
+if (! staysClose (an, s, fs, cascade && type == bandPass && an.k > 2.5 ? 0.35 : limit[type], type == notch || type == lowCut ? 4.0e-4 : 1.0e-5)) { s = an; return false; }
         return true;
     }
 
@@ -828,6 +1065,23 @@ namespace qmix
         }
     }
 
+    // paliers des pentes douces (racines réelles) : chaque section devient deux étages du 1er ordre, au module exact chacun
+    inline void splitRealSections (Design& d)
+    {
+        const int n = d.n;
+        for (int i = 0; i < n && d.n < kMaxSections; ++i)
+        {
+            auto& s = d.s[i];
+            const double n2 = s.m0, n1 = s.m0 * s.k + s.m1, n0 = s.m0 + s.m2, dz = n1 * n1 - 4.0 * n2 * n0;
+            if (s.firstOrder || s.k <= 2.0 || n2 <= 0.0 || n0 <= 0.0 || n1 <= 0.0 || dz < 0.0) continue;
+            const double ph = s.k * 0.5 + std::sqrt (s.k * s.k * 0.25 - 1.0), pl = 1.0 / ph, zh = 0.5 * (n1 + std::sqrt (dz)) / n2, zl = n0 / (n2 * zh), fn = s.fn;
+            Section lo, hi; lo.firstOrder = hi.firstOrder = true; lo.k = hi.k = 1.0; lo.m1 = hi.m1 = 0.0;
+            lo.fn = fn * pl; lo.m0 = 1.0; lo.m2 = zl / pl - 1.0;
+            hi.fn = fn * ph; hi.m0 = n2;  hi.m2 = n2 * (zh / ph - 1.0);
+            s = lo; d.s[d.n++] = hi;
+        }
+    }
+
     inline Design design (int type, double hz, double db, double q, double slopeDb, double fs, int mode = zeroLatency, int* kinds = nullptr, bool reuse = false, int flavour = flavourClean)
     {
         if (mode == analog) q = flavourQ (flavour, type, q, db);
@@ -844,12 +1098,9 @@ namespace qmix
             if (kinds != nullptr) for (int i = 0; i < d.n; ++i) kinds[i] = mkBilinear;
             return d;
         }
-        if (mode != zeroLatency && d.n == 1 && ! d.s[0].firstOrder && hasGain (type) && matchClassic (d.s[0], type, hz, q, fs))
-        {
-            if (kinds != nullptr) kinds[0] = mkBilinear;
-            return d;
-        }
-        if (mode != zeroLatency) { toMatched (d, fs, kinds, reuse); return d; }
+        // conception numérique complète selon le mode (en phase linéaire : sections appariées, pour l'affichage d'appoint)
+        if (mode != zeroLatency && type == bandPass && bandOrder (slopeDb) < 1.0 - 1.0e-6) splitRealSections (d);
+        if (mode != zeroLatency) { toMatched (d, fs, kinds, reuse, type, hz, q * kQScale, type == bandPass ? bandOrder (slopeDb) > 1.0 + 1.0e-6 : d.n > 1); return d; }
         toBilinear (d, fs);
         // fréquence tout près ou au-delà de fs / 2 et pôles très écartés : chaque pôle est transposé à sa propre fréquence
         for (int i = 0; i < d.n; ++i)
