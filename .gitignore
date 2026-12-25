@@ -3,4 +3,4 @@ build-*/
 .vs/
 .DS_Store
 /JUCE/
-docs/*.pdf
+docs/
