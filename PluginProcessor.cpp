@@ -1069,7 +1069,6 @@ void QmixProcessor::migrateOldPreset (ValueTree& t, int fmt)
 void QmixProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.removeProperty ("uiSize", nullptr);
     state.setProperty ("analyzer", analyzerMode.load(), nullptr);
     state.setProperty ("range", rangeIdx.load(), nullptr);
     state.setProperty ("glow", glowIdx.load(), nullptr);
@@ -1086,13 +1085,14 @@ void QmixProcessor::getStateInformation (MemoryBlock& dest)
                 map << c << "=" << wp->paramID << ";";
     state.setProperty ("midiMap", map, nullptr);
     state.setProperty ("qfmt", 5, nullptr);
-    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
+    if (auto xml = state.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, dest); }
 }
 
 void QmixProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
     {
+        ownSize.load (*xml);
         auto t = ValueTree::fromXml (*xml);
         if (! t.isValid()) return;
         if ((int) t.getProperty ("qfmt", 1) < 5) migrateOldState (t, (int) t.getProperty ("qfmt", 1));

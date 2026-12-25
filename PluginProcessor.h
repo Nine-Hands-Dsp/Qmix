@@ -7,6 +7,7 @@
 #include "ConsoleColour.h"
 #include "DynModel.h"
 #include "LinearEngine.h"
+#include "NineHandsSize.h"
 
 //==============================================================================
 //  QMix (NINE HANDS | DSP) : égaliseur paramétrique 24 bandes
@@ -103,7 +104,7 @@ public:
     std::atomic<bool> prepared { false };
 
     //------------------------------------------------------------------ réglages de l'interface (enregistrés avec le projet)
-    std::atomic<int> uiSizeIdx { -1 };      // -1 = taille par défaut (60 %)
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
     std::atomic<int> analyzerMode { 1 };    // 0 off, 1 post, 2 pre + post
     std::atomic<int> rangeIdx { 1 };        // ±6 / ±12 / ±24 / ±30 dB
     std::atomic<int> glowIdx { 2 };         // 25 / 50 / 75 / 100 %
