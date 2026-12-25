@@ -1,5 +1,8 @@
 # QMix - historique des modifications
 
+## 1.7.2 (25 déc. 2026)
+- Une taille de fenêtre tirée au coin est gardée au pixel près quand la fenêtre est fermée puis rouverte.
+
 ## 1.7.1 (25 déc. 2026)
 - Une taille de fenêtre changée à la main (menu Plugin Size ou coin tiré à la souris) vaut tant que la session est ouverte, même si la fenêtre est fermée puis rouverte. Elle n'est plus enregistrée : à la réouverture du projet, la fenêtre est à la taille par défaut.
 

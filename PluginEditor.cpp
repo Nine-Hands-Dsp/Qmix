@@ -982,7 +982,7 @@ QmixEditor::QmixEditor (QmixProcessor& p)
     getConstrainer()->setFixedAspectRatio ((double) kW / kH);
     // taille de la fenêtre : celle choisie pour elle (le temps de la session), sinon la taille par défaut
     sizeKeeper.open (*this, nhsize::file ("QMix"), proc.ownSize, { { 60, scaleWidth (0) }, { 75, scaleWidth (1) }, { 100, scaleWidth (2) } },
-                     kMaxW, [this] (int w) { setSize (w, w * kH / kW); }, NineHandsSize::SizeKeeper::byWidth);
+                     kMaxW, [this] (int w) { setSize (w, roundToInt ((double) w * kH / kW)); }, NineHandsSize::SizeKeeper::byWidth);
 
     for (int b = 0; b < qmix::kNumBands; ++b) lastVals[(size_t) b] = proc.bandValues (b);
     lastOut = proc.outParam->load(); lastScale = proc.scaleParam->load(); lastColor = proc.colorParam->load(); lastPower = proc.powerParam->load() > 0.5f;
