@@ -1,7 +1,9 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include "EqMath.h"
+#include "ChannelGroups.h"
 
 //==============================================================================
 //  Bandes dynamiques de QMix : détecteur et temps
@@ -57,9 +59,8 @@ namespace qmix
     // constantes de temps en millisecondes : attaque, tenue, remplissage et vidange du réservoir lent, retour
     struct DynTimes { double attack = 3.38, hold = 9.28, fill = 57.2, slow = 242.9, release = 49.4; };
 
-    inline DynTimes dynTimes (int type, double hz, double q, double attack01, double release01)
+    inline DynTimes dynTimes (const DynSpan& s, double attack01, double release01)
     {
-        const auto s = dynSpan (type, hz, q);
         const double a = std::clamp (attack01, 0.0, 1.0), r = std::clamp (release01, 0.0, 1.0);
         const double wide = std::clamp ((s.octaves - 2.0) / 6.0, 0.0, 1.0), deep = std::min (1.0, 100.0 / s.centre);   // bande large ; bande grave
         // attaque la plus longue, selon le bord grave de la bande
@@ -80,34 +81,61 @@ namespace qmix
     }
 
     // demi-genou (dB) selon la plage et la largeur de la bande
-    inline double dynKnee (int type, double hz, double range, double q)
+    inline double dynKnee (const DynSpan& s, double range)
     {
         const double r = std::min (30.0, std::abs (range)) / 30.0;
-        return 1.5 + 21.0 * r * r + 1.5 * std::clamp (dynSpan (type, hz, q).octaves - 3.0, 0.0, 5.0);
+        return 1.5 + 21.0 * r * r + 1.5 * std::clamp (s.octaves - 3.0, 0.0, 5.0);
     }
 
-    struct DynSettings
+    // filtre du détecteur : accordé sur la bande (une section), ou libre entre deux fréquences (passe-bande du 4e ordre, deux sections)
+    struct DetectorFilter
     {
-        SectionCoeffs filter;
-        bool autoThresh = true;
-        double range = 0.0, knee = 14.0, thresh = -20.0;                              // dB, plage en valeur absolue
-        double cA = 1, cH = 1, cF = 1, cS = 1, cR = 1, cM = 1;                        // coefficients par échantillon
+        SectionCoeffs c[2];
+        int n = 1;
 
-        void setFilter (int type, double hz, double q, double fs)
+        void setBand (int type, double hz, double q, double fs)
         {
             Section s;
             s.fn = hz; s.g = prewarp (hz, fs);
             s.k = 1.41421356237 / std::min (1.5 * q, 10.0);
-            if (type != lowShelf && type != highShelf)                                 // largeur exacte jusqu'en haut du spectre
-            {
-                const double w = kPi * std::min (hz, 0.49 * fs) / fs;
-                s.k *= std::tan (w) / w;
-            }
+            if (type != lowShelf && type != highShelf) s.k *= widthFix (hz, fs);
             if (type == lowShelf)       { s.m0 = 0; s.m1 = 0; s.m2 = 1; }
             else if (type == highShelf) { s.m0 = 1; s.m1 = -s.k; s.m2 = -1; }
             else                        { s.m0 = 0; s.m1 = s.k; s.m2 = 0; }
-            filter.from (s);
+            c[0].from (s); n = 1;
         }
+        void setFree (double low, double high, double fs)
+        {
+            if (high < low) std::swap (low, high);
+            const double hz = std::sqrt (low * high), g = prewarp (hz, fs);
+            const double b = std::sqrt (high / low) * widthFix (hz, fs);               // largeur / centre
+            // s² + p b s + 1 = 0, p = e^(iπ/4) : une racine et sa conjuguée par section, l'autre paire est l'inverse
+            const std::complex<double> h = std::polar (0.5 * b, 0.25 * kPi), r = std::sqrt (h * h - 1.0);
+            std::complex<double> z = -h + r; if (std::abs (z) > 1.0) z = -h - r;
+            const double a = std::abs (z), k = -2.0 * z.real() / a;
+            for (int i = 0; i < 2; ++i)
+            {
+                Section s;
+                s.g = i == 0 ? g * a : g / a; s.fn = i == 0 ? hz * a : hz / a; s.k = k;
+                s.m0 = 0; s.m1 = b; s.m2 = 0;
+                c[i].from (s);
+            }
+            n = 2;
+        }
+        double tick (double x, SvfState* st) const noexcept { x = c[0].tick (x, st[0]); return n > 1 ? c[1].tick (x, st[1]) : x; }
+
+    private:
+        // largeur exacte jusqu'en haut du spectre
+        static double widthFix (double hz, double fs) { const double w = kPi * std::min (hz, 0.49 * fs) / fs; return std::tan (w) / w; }
+    };
+
+    struct DynSettings
+    {
+        DetectorFilter filter;
+        bool autoThresh = true;
+        double range = 0.0, knee = 14.0, thresh = -20.0;                              // dB, plage en valeur absolue
+        double cA = 1, cH = 1, cF = 1, cS = 1, cR = 1, cM = 1;                        // coefficients par échantillon
+
         void setTimes (const DynTimes& t, double fs)
         {
             auto c = [fs] (double ms) { return 1.0 - std::exp (-1000.0 / (ms * fs)); };
@@ -118,12 +146,13 @@ namespace qmix
     // état audio du détecteur d'une bande : donne le gain dynamique (dB, toujours positif) échantillon par échantillon
     struct DynDetector
     {
-        SvfState st[2];
+        SvfState st[kMaxChannels][2];
         double hold = 0.0, slow = 0.0, out = 0.0, peak = 0.0;
-        void reset() { st[0].reset(); st[1].reset(); hold = slow = out = peak = 0.0; }
-        void resetFilter() { st[0].reset(); st[1].reset(); }
+        void reset() { resetFilter(); hold = slow = out = peak = 0.0; }
+        void resetFilter() { for (auto& x : st) for (auto& y : x) y.reset(); }
 
-        void process (const double* a, const double* b, int n, const DynSettings& s, double* g) noexcept
+        // le canal le plus fort commande tous les autres
+        void process (const double* const* x, int channels, int n, const DynSettings& s, double* g) noexcept
         {
             constexpr double kDb = 8.685889638065035;                                  // 20 / ln 10
             const double R = s.range, h = s.knee, inv4h = 0.25 / h;
@@ -133,8 +162,8 @@ namespace qmix
             double e = hold, z = slow, y = out, m = peak;
             for (int i = 0; i < n; ++i)
             {
-                double u = std::abs (s.filter.tick (a[i], st[0]));
-                if (b != nullptr) u = std::max (u, std::abs (s.filter.tick (b[i], st[1])));
+                double u = 0.0;
+                for (int c = 0; c < channels; ++c) u = std::max (u, std::abs (s.filter.tick (x[c][i], st[c])));
                 double ref = ref0;
                 if (s.autoThresh) { if (u > m) m = u; else m += (u - m) * s.cM; ref = std::max (m, 0.01); }
                 double c = 0.0;

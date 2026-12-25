@@ -233,9 +233,10 @@ void Knob::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 //==============================================================================
 //  Panneau de la bande sélectionnée
 //==============================================================================
-BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e, "Q"), thresh (e, "THRESHOLD"), range (e, "RANGE"), ed (e)
+BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e, "Q"), thresh (e, "THRESHOLD"), range (e, "RANGE"),
+    attack (e, "ATTACK"), release (e, "RELEASE"), density (e, "DENSITY"), scLow (e, "SC LOW"), scHigh (e, "SC HIGH"), ed (e)
 {
-    for (auto* k : { &freq, &gain, &q, &thresh, &range }) addAndMakeVisible (k);
+    for (auto* k : knobs()) addAndMakeVisible (k);
     freq.format   = [] (float v) { return hzStr (v); };
     gain.format   = [] (float v) { return dbStr (v); };
     q.format      = [] (float v) { return String (v, v < 10.0f ? 2 : 1); };
@@ -245,6 +246,23 @@ BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e,
     thresh.onAdjust = [this, isAuto] { if (isAuto()) ed.proc.setBandParam (current, "dynauto", 1.0f); };
     thresh.onReset  = [this] { if (current >= 0) ed.proc.setBandParam (current, "dynauto", 0.0f); };
     range.format  = [] (float v) { return dbStr (v); };
+    // attaque et retour : automatiques avec le seuil ; tourner un potard passe en manuel
+    auto pct = [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; };
+    for (auto* k : { &attack, &release })
+    {
+        k->format = [isAuto, pct] (float v) { return isAuto() ? String ("AUTO") : pct (v); };
+        k->onAdjust = thresh.onAdjust;
+    }
+    density.format = pct;
+    scLow.format = scHigh.format = [] (float v) { return hzStr (v); };
+    // toucher un des deux bords passe le filtre du side chain en réglage libre
+    scLow.onAdjust = scHigh.onAdjust = [this] { if (current >= 0 && ed.proc.bandParam[current].scFilt->load() < 0.5f) { ed.proc.setBandParam (current, "scfilt", 1.0f); repaint(); } };
+}
+
+void BandPanel::toggle (const char* what)
+{
+    if (auto* p = ed.proc.apvts.getParameter (QmixProcessor::bandId (current, what))) ed.proc.setBandParam (current, what, p->getValue() > 0.5f ? 0.0f : 1.0f);
+    repaint();
 }
 
 bool BandPanel::dynShown() const
@@ -259,7 +277,7 @@ void BandPanel::setBand (int b)
 {
     current = b;
     layoutDyn = false;
-    if (b < 0) { for (auto* k : { &freq, &gain, &q, &thresh, &range }) k->detach(); setVisible (false); return; }
+    if (b < 0) { for (auto* k : knobs()) k->detach(); setVisible (false); return; }
     auto& ap = ed.proc.apvts;
     const auto c = bandColour (b);
     freq.attach   (ap.getParameter (QmixProcessor::bandId (b, "freq")), c, false);
@@ -267,6 +285,11 @@ void BandPanel::setBand (int b)
     q.attach      (ap.getParameter (QmixProcessor::bandId (b, "q")), c, false);
     thresh.attach (ap.getParameter (QmixProcessor::bandId (b, "thresh")), c, false);
     range.attach  (ap.getParameter (QmixProcessor::bandId (b, "range")), c, true);
+    attack.attach  (ap.getParameter (QmixProcessor::bandId (b, "attack")), c, false);
+    release.attach (ap.getParameter (QmixProcessor::bandId (b, "release")), c, false);
+    density.attach (ap.getParameter (QmixProcessor::bandId (b, "specdens")), c, false);
+    scLow.attach   (ap.getParameter (QmixProcessor::bandId (b, "sclow")), c, false);
+    scHigh.attach  (ap.getParameter (QmixProcessor::bandId (b, "schigh")), c, false);
     setVisible (true);
     resized();
     repaint();
@@ -278,11 +301,11 @@ void BandPanel::resized()
     layoutDyn = dynShown();
     const int kw = (int) (78 * s), kh = (int) (72 * s);
     int i = 0;
-    for (auto* k : { &freq, &gain, &q, &thresh, &range })
+    for (auto* k : knobs())
     {
-        const bool show = i < 3 || layoutDyn;
+        const bool show = i < 3 || (layoutDyn && (i < 5 || expertShown()));
         k->setVisible (show);
-        k->setBounds ((int) ((158 + 86 * i) * s), (int) (8 * s), kw, kh);
+        k->setBounds ((int) ((158 + 86 * (i % 5)) * s), (int) ((i < 5 ? 8 : 92) * s), kw, kh);
         ++i;
     }
 }
@@ -295,7 +318,12 @@ void BandPanel::tick()
     if (gain.enabledLook != g) { gain.enabledLook = g; gain.repaint(); }
     const bool hq = qmix::hasQ (v.type);
     if (q.enabledLook != hq) { q.enabledLook = hq; q.repaint(); }
-    for (auto* k : { &freq, &gain, &q, &thresh, &range }) k->tick();
+    const auto& bp = ed.proc.bandParam[current];
+    auto look = [] (Knob& k, bool on) { if (k.enabledLook != on) { k.enabledLook = on; k.repaint(); } };
+    look (density, bp.spec->load() > 0.5f);
+    const bool freeSc = bp.scFilt->load() > 0.5f && bp.spec->load() < 0.5f;                  // Spectral écoute toujours toute la bande
+    look (scLow, freeSc); look (scHigh, freeSc);
+    for (auto* k : knobs()) if (k->isVisible()) k->tick();
 }
 
 void BandPanel::paint (Graphics& g)
@@ -326,12 +354,10 @@ void BandPanel::paint (Graphics& g)
     g.setFont (ed.font (2, 13.0f * s));
     g.drawText ("BAND " + String (current + 1), Rectangle<float> (x0 + 16.0f * s, r.getY() + 9.0f * s, 90.0f * s, 18.0f * s), Justification::centredLeft, false);
 
-    auto chip = [&] (Rectangle<float> b, const String& t, bool active, bool hl)
+    auto chip = [&] (Rectangle<float> b, const String& t, bool active, bool hl)      // bouton plein, sans cadre
     {
-        g.setColour (hl ? c.withAlpha (0.16f) : theme().chipBg);
+        g.setColour (hl ? c.withAlpha (0.34f) : theme().chipBg.brighter (0.10f));
         g.fillRoundedRectangle (b, 5.0f * s);
-        g.setColour (hl ? c.withAlpha (0.6f) : theme().chipBorder);
-        g.drawRoundedRectangle (b.reduced (0.5f), 5.0f * s, 1.0f);
         g.setColour (active ? cText : cDim.withAlpha (0.5f));
         g.setFont (ed.font (1, 10.5f * s));
         g.drawFittedText (t, b.toNearestInt(), Justification::centred, 1, 0.8f);
@@ -351,7 +377,11 @@ void BandPanel::paint (Graphics& g)
                           rType.withTrimmedLeft (24.0f * s).toNearestInt(), Justification::centred, 1, 0.8f);
     }
     chip (rSlope, qmix::hasSlope (v.type) ? ed.slopeShort (current) : String ("--"), qmix::hasSlope (v.type), false);
-    chip (rPlace, qmix::placementName (v.place), true, v.place != 0);
+    {
+        const int sp = (int) ed.proc.bandParam[current].speakers->load();
+        const bool some = ed.proc.channelCount() > 2 && sp != 0;                            // surround : enceintes choisies
+        chip (rPlace, some ? String (qmix::speakerChoice (sp).brief) + (v.place != 0 ? " " + String (qmix::placementShort (v.place)) : String()) : String (qmix::placementName (v.place)), true, v.place != 0 || some);
+    }
     chip (rDyn, "DYN", qmix::canBeDynamic (v.type), dynShown());
 
     // séparateur entre les réglages statiques et dynamiques
@@ -359,13 +389,43 @@ void BandPanel::paint (Graphics& g)
     {
         const float xs = (158 + 86 * 3 - 4) * s;
         g.setColour (theme().panelBorder);
-        g.fillRect (Rectangle<float> (xs, r.getY() + 14 * s, 1.0f, r.getHeight() - 28 * s));
+        g.fillRect (Rectangle<float> (xs, r.getY() + 14 * s, 1.0f, 60 * s));
+    }
+
+    // seconde rangée : spectral et side chain
+    rSpec = rTilt = rExt = rFree = rListen = rMore = {};
+    if (expertShown())
+    {
+        const auto& bp = ed.proc.bandParam[current];
+        const float y = r.getY() + 92.0f * s;
+        g.setColour (theme().panelBorder);
+        g.fillRect (Rectangle<float> (r.getX() + 14 * s, y - 5.0f * s, r.getWidth() - 28 * s, 1.0f));
+        rSpec   = { x0, y + 8.0f * s, 84.0f * s, 20.0f * s };
+        rTilt   = { x0 + 88.0f * s, y + 8.0f * s, 40.0f * s, 20.0f * s };
+        rExt    = { x0, y + 34.0f * s, 52.0f * s, 20.0f * s };
+        rFree   = { x0 + 56.0f * s, y + 34.0f * s, 42.0f * s, 20.0f * s };
+        rListen = { x0 + 102.0f * s, y + 34.0f * s, 26.0f * s, 20.0f * s };
+        const bool spec = bp.spec->load() > 0.5f, ext = bp.scExt->load() > 0.5f, fr = bp.scFilt->load() > 0.5f, aud = bp.scAud->load() > 0.5f;
+        chip (rSpec, "SPECTRAL", true, spec);
+        chip (rTilt, "TILT", spec, spec && bp.tilt->load() > 0.5f);
+        chip (rExt, ext ? "SC EXT" : "SC INT", true, ext);
+        chip (rFree, fr && ! spec ? "FREE" : "BAND", ! spec, fr && ! spec);
+        chip (rListen, String(), true, aud);
+        QmixMenu::drawIco (g, QmixMenu::icoListen, Rectangle<float> (13.0f * s, 13.0f * s).withCentre (rListen.getCentre()), aud ? cText : cDim);
     }
 
     // marche / arrêt et suppression (colonne de droite)
     const float xr = r.getRight() - 26.0f * s;
-    rOn  = Rectangle<float> (22.0f * s, 22.0f * s).withCentre ({ xr, r.getY() + 24.0f * s });
-    rDel = Rectangle<float> (22.0f * s, 22.0f * s).withCentre ({ xr, r.getY() + 58.0f * s });
+    rOn  = Rectangle<float> (22.0f * s, 22.0f * s).withCentre ({ xr, r.getY() + (layoutDyn ? 20.0f : 24.0f) * s });
+    rDel = Rectangle<float> (22.0f * s, 22.0f * s).withCentre ({ xr, r.getY() + (layoutDyn ? 46.0f : 58.0f) * s });
+    if (layoutDyn)                                                                          // déplie / replie la seconde rangée
+    {
+        rMore = Rectangle<float> (22.0f * s, 18.0f * s).withCentre ({ xr, r.getY() + 70.0f * s });
+        Path ch; const auto m = rMore.getCentre(); const float d = expert ? -1.0f : 1.0f;
+        ch.startNewSubPath (m.x - 5.0f * s, m.y - d * 2.5f * s); ch.lineTo (m.x, m.y + d * 2.5f * s); ch.lineTo (m.x + 5.0f * s, m.y - d * 2.5f * s);
+        g.setColour (expert ? c : cDim);
+        g.strokePath (ch, PathStrokeType (1.7f * s, PathStrokeType::curved, PathStrokeType::rounded));
+    }
     if (v.on)
     {
         g.setColour (c.withAlpha (0.22f * ed.glow()));
@@ -385,6 +445,12 @@ void BandPanel::mouseDown (const MouseEvent& e)
     else if (rSlope.contains (p) && qmix::hasSlope (v.type)) ed.showSlopeMenu (current);
     else if (rPlace.contains (p)) ed.showPlaceMenu (current);
     else if (rDyn.contains (p) && qmix::canBeDynamic (v.type)) { ed.toggleDynamic (current, dynShown()); resized(); }
+    else if (rMore.contains (p)) { expert = ! expert; ed.resized(); ed.display.repaint(); }
+    else if (rSpec.contains (p))   toggle ("spec");
+    else if (rTilt.contains (p))   toggle ("spectilt");
+    else if (rExt.contains (p))    toggle ("scext");
+    else if (rFree.contains (p))   toggle ("scfilt");
+    else if (rListen.contains (p)) toggle ("scaud");
     else if (rOn.contains (p))  ed.proc.setBandParam (current, "on", v.on ? 0.0f : 1.0f);
     else if (rDel.contains (p)) { ed.proc.deleteBand (current); ed.selectBand (-1); }
 }
@@ -441,7 +507,7 @@ void Display::rebuildCurves()
     {
         // phase linéaire : module analogique exact ; sinon : moteur du mode
         ignoreUnused (dynBand);
-        if (mode == qmix::linearPhase)
+        if (mode == qmix::linearPhase || mode == qmix::naturalPhase || ed.proc.engineQuality() >= 0)
         {
             const auto d = qmix::designAnalog (v.type, v.freq, gainDb, v.q, v.slope);
             for (int i = 0; i < kPts; ++i) out[(size_t) i] = (float) qmix::analogDb (d, freqs[(size_t) i]);
@@ -462,9 +528,28 @@ void Display::rebuildCurves()
         if (! v.used) continue;
         const bool dynBand = qmix::dynActive (v.dyn, v.type, v.range) && ed.proc.dynamicsAvailable();
         isDyn[(size_t) b] = dynBand;
-        const double live = v.gain * scale + (dynBand && v.on ? (double) ed.proc.dynDb[b].load() : 0.0);
+        const bool zones = dynBand && v.spectral;                                     // bande spectrale : son gain zone par zone
+        const double live = v.gain * scale + (dynBand && v.on && ! zones ? (double) ed.proc.dynDb[b].load() : 0.0);
         curve (v, live, dynBand, bandDb[(size_t) b]);
         if (dynBand) curve (v, jlimit (-30.0, 30.0, (double) v.gain + v.range) * scale, true, rangeDb[(size_t) b]);
+        const auto& view = ed.proc.zoneView[b];
+        if (const int count = view.count.load(); zones && v.on && count > 0)
+        {
+            const double lo = view.low.load(), hi = view.high.load(), step = std::log (hi / lo) / count, most = jlimit (-30.0, 30.0, (double) v.gain + v.range) - v.gain;
+            const auto shape = qmix::designAnalog (v.type, v.freq, most, v.q, v.slope);
+            for (int i = 0; i < kPts; ++i)
+            {
+                const double f = freqs[(size_t) i];
+                if (f <= lo || f >= hi || std::abs (most) < 0.01) continue;
+                // entre deux zones : passage adouci, pour l'œil seulement
+                const double at = std::log (f / lo) / step - 0.5; const int z = (int) std::floor (at);
+                auto zone = [&] (int k) { return (double) view.gain[jlimit (0, count - 1, k)].load(); };
+                const double t = at - z, m = zone (z) + (t * t * (3.0 - 2.0 * t)) * (zone (z + 1) - zone (z));
+                const double d = qmix::analogDb (shape, f) / most, g = most < 0.0 ? m : 1.0 / m;          // m : amplitude ; g : baisse équivalente
+                const double drop = 1.0 + std::abs (d) * (g - 1.0);
+                bandDb[(size_t) b][(size_t) i] += (float) (((d >= 0.0) == (most < 0.0) ? 20.0 : -20.0) * std::log10 (jmax (1.0e-4, drop)));
+            }
+        }
         if (v.on) for (int i = 0; i < kPts; ++i) sumDb[(size_t) i] += bandDb[(size_t) b][(size_t) i];
     }
     repaint();
@@ -660,6 +745,21 @@ void Display::paint (Graphics& g)
             PathStrokeType (1.1f * s).createDashedStroke (dashed, curvePath (rangeDb[(size_t) b], false), dl, 2);
             g.setColour (c.withAlpha (focus ? 0.8f : 0.45f));
             g.fillPath (dashed);
+        }
+    }
+
+    // side chain libre de la bande sélectionnée : étendue écoutée
+    if (ed.selected >= 0)
+    {
+        const auto& bp = ed.proc.bandParam[ed.selected];
+        const auto v = ed.proc.bandValues (ed.selected);
+        if (v.used && isDyn[(size_t) ed.selected] && ! v.spectral && bp.scFilt->load() > 0.5f)
+        {
+            const float a = xOf (jmin (bp.scLow->load(), bp.scHigh->load())), b = xOf (jmax (bp.scLow->load(), bp.scHigh->load())), y = p.getBottom() - 7.0f * s;
+            const auto c = bandColour (ed.selected);
+            g.setColour (c.withAlpha (0.05f)); g.fillRect (Rectangle<float> (a, p.getY(), b - a, p.getHeight()));
+            g.setColour (c.withAlpha (0.7f)); g.drawLine (a, y, b, y, 1.6f * s);
+            for (float x : { a, b }) g.drawLine (x, y - 4.0f * s, x, y + 4.0f * s, 1.6f * s);
         }
     }
 
@@ -907,7 +1007,7 @@ void QmixEditor::resized()
 {
     const float s = sc();
     display.setBounds (Rectangle<float> (10 * s, 46 * s, 940 * s, 424 * s).toNearestInt());
-    panel.setBounds (Rectangle<float> (0, 0, panel.desiredWidth() * s, 90 * s).withCentre ({ 480 * s, (470 - 14 - 45) * s }).toNearestInt());
+    panel.setBounds (Rectangle<float> (0, 0, panel.desiredWidth() * s, panel.desiredHeight() * s).withCentre ({ 480 * s, (470 - 14 - panel.desiredHeight() * 0.5f) * s }).toNearestInt());
     panel.resized();
     for (auto* k : { &colorKnob, &scaleKnob, &outKnob }) k->ringScale = 0.76f;
     colorKnob.setBounds (Rectangle<float> (690 * s, 474 * s, 64 * s, 64 * s).toNearestInt());
@@ -925,7 +1025,8 @@ Rectangle<float> QmixEditor::pillPrev() const { const auto p = pill(); return p.
 Rectangle<float> QmixEditor::pillNext() const { const auto p = pill(); return p.withTrimmedLeft (p.getWidth() - p.getHeight() * 0.9f); }
 Rectangle<float> QmixEditor::powerRect() const { const float s = sc(); return Rectangle<float> (24 * s, 24 * s).withCentre ({ 930 * s, 23 * s }); }
 Rectangle<float> QmixEditor::segAnalyzer (int i) const { const float s = sc(); return { (24 + 54 * i) * s, 498 * s, 52 * s, 22 * s }; }
-Rectangle<float> QmixEditor::segMode (int i) const     { const float s = sc(); return { (676 + 72 * i) * s, 12 * s, 70 * s, 22 * s }; }
+Rectangle<float> QmixEditor::segMode (int i) const     { const float s = sc(); return { (624 + 68 * i) * s, 12 * s, 66 * s, 22 * s }; }
+Rectangle<float> QmixEditor::segChar (int i) const    { const float s = sc(); return { (508 + 54 * i) * s, 498 * s, 52 * s, 22 * s }; }
 Rectangle<float> QmixEditor::segRange (int i) const    { const float s = sc(); return { (226 + 40 * i) * s, 498 * s, 38 * s, 22 * s }; }
 
 void QmixEditor::paint (Graphics& g)
@@ -1020,8 +1121,13 @@ void QmixEditor::paint (Graphics& g)
     g.drawText ("RANGE", Rectangle<float> (226 * s, 482 * s, 160 * s, 14 * s), Justification::centredLeft, false);
     static const char* an[3] = { "OFF", "POST", "PRE+POST" };
     for (int i = 0; i < 3; ++i) seg (segAnalyzer (i).withWidth (i == 2 ? 70 * s : 52 * s).withX (segAnalyzer (i).getX() + (i == 2 ? 0 : 0)), an[i], proc.analyzerMode.load() == i, i == 0, i == 2);
-    const String md[3] = { "ZERO LAT", qmix::flavourShort (proc.analogFlavour.load()), "LINEAR" };
-    for (int i = 0; i < 3; ++i) seg (segMode (i), md[i], proc.phaseMode.load() == i, i == 0, i == 2);
+    const String md[4] = { "ZERO LAT", qmix::flavourShort (proc.analogFlavour.load()), "NATURAL", "LINEAR" };
+    for (int i = 0; i < 4; ++i) seg (segMode (i), md[i], proc.phaseMode.load() == kModeOrder[i], i == 0, i == 3);
+    g.setFont (font (2, 8.6f * s).withExtraKerningFactor (0.16f));
+    g.setColour (theme().facadeDim);
+    g.drawText ("CHARACTER", Rectangle<float> (508 * s, 482 * s, 160 * s, 14 * s), Justification::centredLeft, false);
+    static const char* ch[3] = { "CLEAN", "SUBTLE", "WARM" };
+    for (int i = 0; i < 3; ++i) seg (segChar (i), ch[i], (int) proc.characterParam->load() == i, i == 0, i == 2);
     static const char* rn[4] = { "6", "12", "24", "30" };
     for (int i = 0; i < 4; ++i) seg (segRange (i), String (rn[i]) + " dB", proc.rangeIdx.load() == i, i == 0, i == 3);
 
@@ -1030,10 +1136,10 @@ void QmixEditor::paint (Graphics& g)
     for (int b = 0; b < qmix::kNumBands; ++b) used += proc.bandParam[b].used->load() > 0.5f ? 1 : 0;
     g.setFont (font (1, 10.5f * s));
     g.setColour (theme().facadeDim);
-    g.drawText (String (used) + " / 24 BANDS", Rectangle<float> (420 * s, 498 * s, 120 * s, 22 * s), Justification::centredLeft, false);
-    const int lat = proc.latencyFor (proc.phaseMode.load(), proc.lpQuality.load());
+    g.drawText (String (used) + " / 24 BANDS", Rectangle<float> (404 * s, 480 * s, 100 * s, 18 * s), Justification::centredLeft, false);
+    const int lat = proc.currentLatency();
     const double ms = 1000.0 * lat / jmax (1.0, proc.currentRate.load());
-    g.drawText ("LATENCY  " + (lat == 0 ? String ("0 ms") : String (ms, 1) + " ms"), Rectangle<float> (540 * s, 498 * s, 160 * s, 22 * s), Justification::centredLeft, false);
+    g.drawText ("LATENCY  " + (lat == 0 ? String ("0 ms") : String (ms, 1) + " ms"), Rectangle<float> (404 * s, 500 * s, 100 * s, 18 * s), Justification::centredLeft, false);
 }
 
 void QmixEditor::mouseMove (const MouseEvent& e)
@@ -1047,8 +1153,8 @@ void QmixEditor::mouseDown (const MouseEvent& e)
     const auto p = e.position;
     if (e.mods.isPopupMenu())
     {
-        if (segMode (qmix::linearPhase).contains (p)) showQualityMenu();
-        else if (segMode (qmix::analog).contains (p)) showFlavourMenu();
+        if (segMode (3).contains (p)) showQualityMenu();
+        else if (segMode (1).contains (p)) showFlavourMenu();
         else showMainMenu();
         return;
     }
@@ -1086,11 +1192,18 @@ void QmixEditor::mouseDown (const MouseEvent& e)
     }
     for (int i = 0; i < 3; ++i) if (segAnalyzer (i).withWidth (i == 2 ? 70 * sc() : 52 * sc()).contains (p)) { proc.analyzerMode = i; repaint(); display.repaint(); return; }
     for (int i = 0; i < 4; ++i) if (segRange (i).contains (p)) { proc.rangeIdx = i; display.rebuildCurves(); repaint(); return; }
-    for (int i = 0; i < 3; ++i) if (segMode (i).contains (p))
+    for (int k = 0; k < 4; ++k) if (segMode (k).contains (p))
     {
-        if (e.mods.isPopupMenu() || (i == qmix::linearPhase && proc.phaseMode.load() == qmix::linearPhase)) { showQualityMenu(); return; }
+        const int i = kModeOrder[k];
+        if (i == qmix::linearPhase && proc.phaseMode.load() == qmix::linearPhase) { showQualityMenu(); return; }
         if (i == qmix::analog && proc.phaseMode.load() == qmix::analog) { showFlavourMenu(); return; }
         proc.phaseMode = i; display.rebuildCurves(); repaint(); showStatus (String (qmix::modeName (i)).toUpperCase());
+        return;
+    }
+    for (int i = 0; i < 3; ++i) if (segChar (i).contains (p))
+    {
+        auto* c = proc.apvts.getParameter ("character");
+        c->setValueNotifyingHost (c->convertTo0to1 ((float) i));
         return;
     }
     selectBand (-1);
@@ -1161,7 +1274,7 @@ String QmixEditor::bandSummary (int b) const
     if (qmix::hasSlope (v.type) && (v.type != qmix::bell || v.slope > 12.05f)) t << "  " << slopeText (b);
     t << "  " << qStr (v.q);
     if (v.place != 0) t << "  " << qmix::placementShort (v.place);
-    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << (v.threshAuto ? String ("AUTO") : String (v.thresh, 1)) << " / " << dbStr (v.range) << (proc.dynamicsAvailable() ? "" : "  (OFF: LINEAR ") << (proc.dynamicsAvailable() ? String() : String (qmix::linearQualityName (proc.lpQuality.load())).toUpperCase() + ")");
+    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << (v.threshAuto ? String ("AUTO") : String (v.thresh, 1)) << " / " << dbStr (v.range) << (v.spectral && proc.dynamicsAvailable() ? "  SPECTRAL" : "") << (proc.dynamicsAvailable() ? "" : "  (OFF: LINEAR ") << (proc.dynamicsAvailable() ? String() : String (qmix::linearQualityName (proc.lpQuality.load())).toUpperCase() + ")");
     if (! v.on) t << "  OFF";
     return t;
 }
@@ -1219,7 +1332,28 @@ void QmixEditor::showPlaceMenu (int band)
     PopupMenu m; m.setLookAndFeel (&menuLnf);
     QmixMenu::addHeader (m, fonts, QmixMenu::icoStereo, bandColour (band), "Band " + String (band + 1), "Stereo Placement");
     for (int i = 0; i < qmix::numPlacements; ++i) m.addItem (i + 1, qmix::placementName (i), true, v.place == i);
-    m.showMenuAsync (menuAt(), [this, band, alive = Component::SafePointer<Component> (this)] (int r) { if (alive == nullptr) return; if (r > 0) proc.setBandParam (band, "place", (float) (r - 1)); });
+    if (proc.channelCount() > 2)
+    {
+        m.addSeparator();
+        PopupMenu spk;
+        addSpeakers (spk, band, 50);
+        m.addSubMenu ("Speakers", spk);
+    }
+    m.showMenuAsync (menuAt(), [this, band, alive = Component::SafePointer<Component> (this)] (int r)
+    {
+        if (alive == nullptr) return;
+        if (r >= 50) proc.setBandParam (band, "spk", (float) (r - 50));
+        else if (r > 0) proc.setBandParam (band, "place", (float) (r - 1));
+        panel.repaint();
+    });
+}
+
+// enceintes sur lesquelles la bande agit (pistes surround) : seules celles de la piste sont proposées
+void QmixEditor::addSpeakers (PopupMenu& m, int band, int firstId) const
+{
+    const unsigned here = proc.speakersPresent();
+    for (int i = 0; i < qmix::kNumSpeakerChoices; ++i)
+        if (i == 0 || (qmix::speakerMask (i) & here) != 0) m.addItem (firstId + i, qmix::speakerChoice (i).name, true, (int) proc.bandParam[band].speakers->load() == i);
 }
 
 void QmixEditor::showFlavourMenu()
@@ -1277,10 +1411,22 @@ void QmixEditor::showBandMenu (int band)
     }
     m.addSubMenu ("Shape", types);
     m.addSubMenu ("Slope", slopes, qmix::hasSlope (v.type));
-    m.addSubMenu ("Stereo Placement", places, getAudioProcessor()->getTotalNumOutputChannels() > 1);
+    m.addSubMenu ("Stereo Placement", places, proc.channelCount() > 1);
+    PopupMenu spk;
+    addSpeakers (spk, band, 340);
+    if (proc.channelCount() > 2) m.addSubMenu ("Speakers", spk);
     m.addItem (500, "Enabled", true, v.on);
     m.addItem (502, "Dynamic", qmix::canBeDynamic (v.type), qmix::dynActive (v.dyn, v.type, v.range));
+    dynm.addSeparator();
+    const auto& bp = proc.bandParam[band];
+    dynm.addItem (630, "Spectral", true, bp.spec->load() > 0.5f);
+    dynm.addItem (631, "Spectral Tilt", bp.spec->load() > 0.5f, bp.tilt->load() > 0.5f);
+    PopupMenu scm;
+    scm.addItem (640, "External", true, bp.scExt->load() > 0.5f);
+    scm.addItem (641, "Free Filtering", true, bp.scFilt->load() > 0.5f);
+    scm.addItem (642, "Listen", true, bp.scAud->load() > 0.5f);
     m.addSubMenu ("Dynamics", dynm, qmix::dynActive (v.dyn, v.type, v.range));
+    m.addSubMenu ("Side Chain", scm, qmix::dynActive (v.dyn, v.type, v.range));
     m.addSeparator();
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
@@ -1297,7 +1443,14 @@ void QmixEditor::showBandMenu (int band)
         }
         else if (r >= 610 && r < 613) proc.setBandParam (band, "attack", 0.25f * (r - 609));
         else if (r >= 620 && r < 623) proc.setBandParam (band, "release", 0.25f * (r - 619));
-        else if (r >= 300 && r < 400) proc.setBandParam (band, "place", (float) (r - 300));
+        else if (r >= 630 && r < 643)
+        {
+            const char* id = r == 630 ? "spec" : r == 631 ? "spectilt" : r == 640 ? "scext" : r == 641 ? "scfilt" : "scaud";
+            proc.setBandParam (band, id, proc.apvts.getRawParameterValue (QmixProcessor::bandId (band, id))->load() > 0.5f ? 0.0f : 1.0f);
+            panel.repaint();
+        }
+        else if (r >= 340 && r < 400) proc.setBandParam (band, "spk", (float) (r - 340));
+        else if (r >= 300 && r < 340) proc.setBandParam (band, "place", (float) (r - 300));
         else if (r >= 400 && r < 405)
         {
             const int pi = proc.paramIndexOf (QmixProcessor::bandId (band, ids[r - 400]));
@@ -1373,7 +1526,7 @@ void QmixEditor::showMainMenu()
         else if (r == 122) for (auto& x : proc.ccMap) x = -1;
         else if (sizeKeeper.handle (r)) {}
         else if (r >= 140 && r < 144) proc.glowIdx = r - 140;
-        else if (r >= 150 && r < 153) { proc.phaseMode = r - 150; display.rebuildCurves(); }
+        else if (r >= 150 && r < 150 + qmix::numModes) { proc.phaseMode = r - 150; display.rebuildCurves(); }
         else if (r >= 160 && r < 160 + qmix::numLinearQualities) { proc.lpQuality = r - 160; display.rebuildCurves(); }
         else if (r >= 170 && r < 170 + qmix::numFlavours) { proc.analogFlavour = r - 170; proc.phaseMode = qmix::analog; display.rebuildCurves(); }
         repaint(); display.repaint();
@@ -1467,8 +1620,12 @@ void QmixEditor::timerCallback()
     {
         const float dd = proc.dynDb[b].load();
         if (std::abs (dd - lastDyn[(size_t) b]) > 0.05f) { lastDyn[(size_t) b] = dd; changed = true; }
+        const int zs = proc.zoneView[b].serial.load();
+        if (zs != lastZones[(size_t) b]) { lastZones[(size_t) b] = zs; changed = true; }
     }
-    const int modeNow = proc.phaseMode.load() * 100 + proc.lpQuality.load() * 10 + proc.analogFlavour.load();
+    const int chr = (int) proc.characterParam->load();
+    if (chr != lastChar) { if (lastChar >= 0 && ! presetLoaded) showStatus ("CHARACTER  " + String (chr == 0 ? "CLEAN" : chr == 1 ? "SUBTLE" : "WARM")); lastChar = chr; repaint(); }
+    const int modeNow = proc.phaseMode.load() * 1000 + (proc.engineQuality() + 1) * 100 + proc.lpQuality.load() * 10 + proc.analogFlavour.load();
     if (modeNow != lastMode) { lastMode = modeNow; changed = true; repaint(); }
     if (changed) { display.rebuildCurves(); panel.repaint(); if (panel.band() >= 0 && panel.wantsWidthChange()) resized(); askRepaint (getLocalBounds().removeFromBottom ((int) (70 * sc()))); }
 

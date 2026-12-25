@@ -16,7 +16,7 @@ namespace QmixMenu
     enum Ico { icoNone = 0, icoSave, icoLoad, icoClear, icoMidi, icoSize, icoPreset, icoGlow, icoEq, icoAnalyzer, icoRange,
                icoShape, icoSlope, icoStereo, icoBypass, icoRemove, icoAdd,
                // formes de bande : dessin de la courbe correspondante
-               icoBell, icoLowShelf, icoHighShelf, icoLowCut, icoHighCut, icoNotch, icoBandPass, icoTilt, icoFlatTilt, icoAllPass };
+               icoBell, icoLowShelf, icoHighShelf, icoLowCut, icoHighCut, icoNotch, icoBandPass, icoTilt, icoFlatTilt, icoAllPass, icoListen };
     inline bool isShapeIco (int i) { return i >= icoBell && i <= icoAllPass; }
     inline int shapeIco (int type) { return icoBell + std::clamp (type, 0, 9); }   // même ordre que qmix::BandType
 
@@ -44,7 +44,8 @@ namespace QmixMenu
         if (s.startsWith ("display range") || s.startsWith ("range")) return icoRange;
         if (s.startsWith ("shape")) return icoShape;
         if (s.startsWith ("slope")) return icoSlope;
-        if (s.startsWith ("stereo")) return icoStereo;
+        if (s.startsWith ("stereo") || s.startsWith ("speakers")) return icoStereo;
+        if (s.startsWith ("listen") || s.startsWith ("side chain")) return icoListen;
         if (s.startsWith ("enable") || s.startsWith ("bypass") || s.startsWith ("power")) return icoBypass;
         if (s.startsWith ("delete") || s.startsWith ("remove")) return icoRemove;
         if (s.startsWith ("add") || s.startsWith ("new")) return icoAdd;
@@ -79,6 +80,8 @@ namespace QmixMenu
             case icoRange:  line (8, 2, 8, 14); line (5, 5, 8, 2); line (11, 5, 8, 2); line (5, 11, 8, 14); line (11, 11, 8, 14); break;
             case icoShape:  p.startNewSubPath (P (1.5f, 11)); p.quadraticTo (P (8, -1), P (14.5f, 11)); break;
             case icoSlope:  line (2, 4, 7, 4); p.startNewSubPath (P (7, 4)); p.quadraticTo (P (10, 4), P (13, 13)); break;
+            case icoListen: p.addCentredArc (P (8, 8.5f).x, P (8, 8.5f).y, 5.2f * k, 5.2f * k, 0.0f, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true);
+                            rect (1.8f, 8.5f, 3.0f, 5.0f, 1.2f); rect (11.2f, 8.5f, 3.0f, 5.0f, 1.2f); break;       // casque
             case icoStereo: circ (6, 8, 4.0f); circ (10, 8, 4.0f); break;
             case icoBypass: p.addCentredArc (P (8, 8.5f).x, P (8, 8.5f).y, 5.5f * k, 5.5f * k, 0.0f, 0.75f, MathConstants<float>::twoPi - 0.75f, true); line (8, 2, 8, 8); break;
             case icoRemove: line (3, 4.5f, 13, 4.5f); p.startNewSubPath (P (4.5f, 4.5f)); p.lineTo (P (5.5f, 13.5f)); p.lineTo (P (10.5f, 13.5f)); p.lineTo (P (11.5f, 4.5f)); line (6.5f, 2.5f, 9.5f, 2.5f); break;

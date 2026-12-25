@@ -4,9 +4,12 @@
 #include <array>
 #include <atomic>
 #include "EqMath.h"
+#include "ChannelGroups.h"
 #include "ConsoleColour.h"
 #include "DynModel.h"
-#include "LinearEngine.h"
+#include "LinearBank.h"
+#include "NaturalPhase.h"
+#include "CharacterStage.h"
 #include "NineHandsSize.h"
 
 //==============================================================================
@@ -53,10 +56,12 @@ public:
     {
         std::atomic<float>* used = nullptr, *on = nullptr, *type = nullptr, *freq = nullptr, *gain = nullptr,
                           *q = nullptr, *slope = nullptr, *place = nullptr, *dyn = nullptr, *thresh = nullptr, *range = nullptr,
-                          *dynauto = nullptr, *attack = nullptr, *release = nullptr;
+                          *dynauto = nullptr, *attack = nullptr, *release = nullptr,
+                          *speakers = nullptr, *scExt = nullptr, *scFilt = nullptr, *scLow = nullptr, *scHigh = nullptr, *scAud = nullptr,
+                          *spec = nullptr, *dens = nullptr, *tilt = nullptr;
     };
     BandParams bandParam[qmix::kNumBands];
-    std::atomic<float>* outParam = nullptr, *powerParam = nullptr, *scaleParam = nullptr, *colorParam = nullptr;
+    std::atomic<float>* outParam = nullptr, *powerParam = nullptr, *scaleParam = nullptr, *colorParam = nullptr, *characterParam = nullptr;
     bool colourActive() const { return phaseMode.load() == qmix::analog && analogFlavour.load() != qmix::flavourClean && colorParam->load() > 0.05f; }
 
     // valeur réelle d'une bande (lue par l'interface)
@@ -65,11 +70,18 @@ public:
         bool used = false, on = true, dyn = false, threshAuto = false; int type = 0, place = 0;
         float slope = 12, slopePos = 0.2f;                // pente en dB/oct (position 0..1 du réglage)
         float freq = 1000, gain = 0, q = 1, thresh = -20, threshPos = 0.6666667f, range = 0, attack = 0.5f, release = 0.5f;
+        unsigned speakers = qmix::spkAll;
+        bool spectral = false;                            // agit zone par zone (Spectral) au lieu d'un seul bloc
     };
     BandValues bandValues (int b) const;
+    // enceintes choisies pour la bande ; en mono et en stéréo le réglage Speakers est sans effet
+    unsigned speakersOf (int b) const { return chans.channels > 2 ? qmix::speakerMask ((int) bandParam[b].speakers->load()) : (unsigned) qmix::spkAll; }
+    int channelCount() const { return chans.channels; }
+    unsigned speakersPresent() const { return chans.present; }
     void setBandParam (int band, const char* what, float realValue);       // thread de messages uniquement
     int  createBand (float freq, float gain, int type);                     // renvoie l'index de la bande, -1 si plus de place
     void deleteBand (int band);
+    void resetExtras (int band);                                            // side chain et spectral d'une bande : valeurs d'usine
 
     //------------------------------------------------------------------ mode de traitement (paramètres de l'hôte, non automatisables)
     // se lit et s'écrit comme un entier atomique ; l'écriture passe par le paramètre (thread de messages)
@@ -83,12 +95,20 @@ public:
     ChoiceSetting phaseMode;                         // Zero Latency / Analog / Linear Phase
     ChoiceSetting lpQuality;                         // Low / Medium / High / Very High / Maximum
     std::atomic<int> analogFlavour { qmix::flavourClean };   // caractère du mode Analog : Clean / Crisp / Vintage
-    int latencyFor (int mode, int quality) const { return mode == qmix::linearPhase ? qmix::linearLatency (quality, juce::jmax (1.0, currentRate.load())) : 0; }
+    // une bande spectrale demande le moteur Linear Phase : tout le plugin y passe, en résolution Medium
+    bool spectralWanted() const;
+    // résolution du moteur Linear Phase en service, -1 s'il ne sert pas
+    int engineQuality() const { return phaseMode.load() == qmix::linearPhase ? lpQuality.load() : spectralWanted() ? (int) qmix::lpMedium : -1; }
+    int currentLatency() const;                      // latence annoncée à l'hôte (échantillons)
     // la bande agit-elle vraiment en dynamique dans le mode en cours ? (Linear Phase : jusqu'à High)
-    bool dynamicsAvailable() const { return phaseMode.load() != qmix::linearPhase || qmix::linearDynamics (lpQuality.load()); }
+    bool dynamicsAvailable() const { const int q = engineQuality(); return q < 0 || qmix::linearDynamics (q); }
 
     //------------------------------------------------------------------ bandes dynamiques : gain dynamique actuel (dB), lu par l'interface
     std::atomic<float> dynDb[qmix::kNumBands];
+
+    // bandes spectrales : gain de chaque zone (amplitude), pour dessiner la courbe en direct ; count = 0 : rien à montrer
+    struct ZoneView { std::atomic<int> count { 0 }, serial { 0 }; std::atomic<float> low { 20.0f }, high { 20000.0f }, gain[qmix::SpectralBand::kMaxZones]; };
+    ZoneView zoneView[qmix::kNumBands];
 
     //------------------------------------------------------------------ analyseur (thread audio -> interface, sans verrou)
     static constexpr int kFifoSize = 1 << 15;
@@ -124,7 +144,7 @@ public:
     void migrateOldPreset (juce::ValueTree& t, int fmt);
 
     //------------------------------------------------------------------ MIDI Learn (aucun CC par défaut)
-    static constexpr int kMaxParams = 400;
+    static constexpr int kMaxParams = 800;
     std::atomic<int> learnParam { -1 };
     std::atomic<int> ccMap[128];
     std::atomic<int> lastLearnedCc { -1 };
@@ -144,7 +164,7 @@ private:
     struct BandFilter
     {
         qmix::SectionCoeffs c[qmix::kMaxSections], cPrev[qmix::kMaxSections];
-        qmix::SvfState st[2][qmix::kMaxSections];
+        qmix::SvfState st[qmix::kMaxChannels][qmix::kMaxSections];
         int n = 0, sinceSelect = 0;
         double dFreq = -1, dGain = 0, dQ = 0, dSlope = -1;
         int kinds[qmix::kMaxSections];                     // Analog : façon d'apparier chaque section (choix réutilisé)
@@ -163,29 +183,49 @@ private:
         qmix::DynDetector det;
         qmix::DynSettings ds;
         double dynMix = 0.0;                               // 0 = statique, 1 = dynamique (fondu à l'activation)
-        double tFreq = -1, tQ = -1, tAtk = -1, tRel = -1, fFreq = -1, fQ = -1; int tType = -1, fType = -1;   // derniers calculs du détecteur
+        double tFreq = -1, tQ = -1, tAtk = -1, tRel = -1, fFreq = -1, fQ = -1, fLow = -1, fHigh = -1; int tType = -1, fType = -1;   // derniers calculs du détecteur
+        double action = 0.0;                               // passage moyen vers « full » dans le bloc (Natural Phase)
         void reset() { base.reset(); full.reset(); }
         void stop() { base.restart(); full.restart(); det.reset(); primed = false; amt = dynMix = 0.0; lastType = -1; }
     };
     BandDsp dsp[qmix::kNumBands];
-    void runBands (double* L, double* R, const double* trigL, const double* trigR, int n, int mode);
+    // un bloc : canaux du trajet audio, entrée du plugin (écoutée par les bandes dynamiques), side chain externe (nul si absent)
+    struct Io { double* const* x; const double* const* in; const double* const* ext; int extChannels; };
+    void runBands (const Io& io, int n, int mode);
     void designFilter (BandFilter& f, int type, double freq, double gain, double q, double slopeDb, int designMode, int flavour, bool freshStart);
     void updateDetector (int band, int type, double freq, double q, double range);
-    void detect (int band, int place, const double* trigL, const double* trigR, int n, double* g);
-    std::vector<double> workL, workR, trigL, trigR;        // trajet audio en double précision ; entrée du plugin (écoutée par les bandes dynamiques)
+    void detect (int band, int place, unsigned speakers, const Io& io, int start, int n, double* g);
+    // signaux écoutés par une bande, selon son emplacement, ses enceintes et le side chain ; x : canaux, t : place pour Mid / Side
+    int gather (int band, int place, unsigned speakers, const Io& io, int start, int n, const double** x, double (*t)[64]) const;
+    std::vector<double> work[qmix::kMaxChannels], trig[qmix::kMaxChannels], ext[qmix::kMaxChannels];   // trajet audio en double précision ; entrée ; side chain
+    qmix::ChannelLayout chans;                             // canaux en service, rangés par paires
     double sScale = 1.0;
     bool fresh = true;
 
     //------------------------------------------------------------------ phase linéaire
     class FirDesigner;
     std::unique_ptr<FirDesigner> designer;
-    qmix::LinearEngine* engine = nullptr;                               // utilisé par le fil audio
-    std::atomic<qmix::LinearEngine*> newEngine { nullptr }, retired[4];  // échange avec le fil d'arrière-plan
+    qmix::LinearBank* engine = nullptr;                               // utilisé par le fil audio
+    std::atomic<qmix::LinearBank*> newEngine { nullptr }, retired[4];  // échange avec le fil d'arrière-plan
     void retireEngine();
-    void runLinear (double* L, double* R, int n);
+    void runLinear (const Io& io, int n);
     float hopGain[qmix::kNumBands] = {};                 // action des bandes dynamiques au début du pas en cours
-    void delayDry (juce::AudioBuffer<float>& b, int numCh, int n);
-    int activeMode = -1, activeQuality = -1, fadeIn = 0;
+    int activeMode = -1, activeEngine = -1, activeCharacter = 0, fadeIn = 0;
+
+    //------------------------------------------------------------------ Natural Phase, Character, écoute du side chain
+    void runNatural (int n);
+    qmix::NaturalBand natural[qmix::kNumBands];
+    qmix::NaturalCorrector corrector[qmix::kMaxChannels];
+    int naturalAge = 0;
+    juce::uint32 naturalKey[qmix::kMaxChannels] = {};
+    qmix::CharacterStage character;
+    qmix::DelayLines dryShort, listenShort;              // retard du chemin sec et de l'écoute hors du moteur Linear Phase
+    int  auditionBand() const;                           // bande dont on écoute le side chain, -1 si aucune
+    void audition (int band, const Io& io, int numCh, int n);
+    std::vector<double> listen[qmix::kMaxChannels];
+    qmix::DetectorFilter listenFilter;
+    qmix::SvfState listenState[qmix::kMaxChannels][2];
+    int listenBand = -1; double listenMix = 0.0;
 
     qmix::ConsoleColour colour;
     double colorSmooth = 0.5;

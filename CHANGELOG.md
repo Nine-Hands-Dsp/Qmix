@@ -1,5 +1,16 @@
 # QMix - historique des modifications
 
+## 1.7.0 (25 déc. 2026)
+- Nouveau mode Natural Phase : la justesse du mode Analog jusqu'en haut du spectre, avec une phase plus proche de l'analogique. Latence courte : 7 ms à 48 kHz.
+- Bandes dynamiques spectrales (Spectral) : la bande n'agit que sur les fréquences qui dépassent le seuil, pas sur toute sa largeur. Réglages Density et Tilt. La courbe à l'écran montre en direct ce qui est touché.
+- Side chain externe : une bande dynamique peut réagir à une autre piste (canaux 3 et 4 dans REAPER).
+- Side chain filtré : une bande dynamique peut écouter une autre zone de fréquences que la sienne (Side Chain Low et Side Chain High).
+- Écoute du side chain (casque) : fait entendre ce que la bande écoute.
+- Character : Clean, Subtle ou Warm, une couleur légère sur toute la sortie de l'égaliseur, dans tous les modes.
+- Surround et immersif : du mono au 9.1.6, avec le choix des enceintes par bande (Speakers).
+- Panneau de bande : une seconde rangée (flèche en bas à droite) avec Attack, Release, Spectral et side chain.
+- Un projet ou un preset plus ancien garde exactement le même son.
+
 ## 1.6.1 (25 déc. 2026)
 - Mode Analog : filtres recalés dans les derniers cas, surtout tout en haut du spectre : Notch, Low Cut et High Cut au-dessus de 18 kHz, cloches à pente raide, Tilt Shelf à Q élevé ou à pente raide, Band Pass à toutes les pentes.
 - Low Cut : bas de la pente plus juste avec un Q entre 0,3 et 0,5.

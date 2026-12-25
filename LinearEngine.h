@@ -68,10 +68,8 @@ namespace qmix
     public:
         const int quality, N, H, K, channels;
         const double fs;
-        std::vector<float> dry[2];                    // chemin sec, retardé de la même latence
-        int dryPos = 0;
 
-        LinearEngine (int q, double rate, int numChannels, int maxBlock)
+        LinearEngine (int q, double rate, int numChannels)
             : quality (q), N (linearLength (q, rate)), H (linearHop (rate)), K (N / H), channels (numChannels), fs (rate),
               fftB ((int) std::round (std::log2 (2.0 * H)))
         {
@@ -82,7 +80,6 @@ namespace qmix
                 out[c].assign ((size_t) H * 2, 0.0f);
                 xr[c].assign (bins * (size_t) K, 0.0f);
                 xi[c].assign (bins * (size_t) K, 0.0f);
-                dry[c].assign ((size_t) (linearLatency (q, rate) + maxBlock + 8), 0.0f);
             }
             work.assign ((size_t) H * 4, 0.0f); accR.assign (bins, 0.0f); accI.assign (bins, 0.0f);
             for (auto& b : blk) b.assign ((size_t) H, 0.0f);
@@ -151,7 +148,12 @@ namespace qmix
 
         //------------------------------------------------------------------ fil audio
         // réglages d'une bande dynamique, relus à chaque pas
-        struct Node { int band, type, place; double freq, gain, q, slope; bool operator== (const Node& o) const { return band == o.band && type == o.type && place == o.place && freq == o.freq && std::abs (gain - o.gain) < 5.0e-4 && q == o.q && slope == o.slope; } };
+        // curve : gain par raie d'une bande spectrale (nul : aucune action), serial : change avec elle
+        struct Node
+        {
+            int band, type, place; double freq, gain, q, slope; const float* curve = nullptr; juce::uint32 serial = 0;
+            bool operator== (const Node& o) const { return band == o.band && type == o.type && place == o.place && freq == o.freq && std::abs (gain - o.gain) < 5.0e-4 && q == o.q && slope == o.slope && serial == o.serial; }
+        };
 
         int spaceInHop() const { return H - fill; }
         juce::uint32 dynMask() const { return fixed != nullptr ? fixed->dynMask : 0; }
@@ -231,12 +233,11 @@ namespace qmix
         // premier filtre, avant que le moteur soit confié au fil audio
         void setInitial (LinearKernels* s) { fixed = s; if (s->dynMask == 0) { current = s; currentIsDyn = false; } }
 
-        void clearAudio (bool withDry)
+        void clearAudio()
         {
-            if (empty && ! withDry) return;                     // déjà vidé (contournement prolongé)
+            if (empty) return;                                  // déjà vidé (contournement prolongé)
             empty = true;
             for (int c = 0; c < channels; ++c) for (auto* v : { &in[c], &out[c], &xr[c], &xi[c] }) std::fill (v->begin(), v->end(), 0.0f);
-            if (withDry) for (int c = 0; c < channels; ++c) std::fill (dry[c].begin(), dry[c].end(), 0.0f);
             for (auto& h : hist) std::fill (h.begin(), h.end(), 0.0f);
             fill = 0;
         }
@@ -278,6 +279,11 @@ namespace qmix
                 if (channels > 1 && (place == right || (place == stereo && (d.lr || d.ms)))) multiplyAnalogMag (des, fs / N, dynMag[1].data(), n);
                 if (place == mid)  multiplyAnalogMag (des, fs / N, dynMag[2].data(), n);
                 if (place == side) multiplyAnalogMag (des, fs / N, dynMag[3].data(), n);
+                if (x.curve == nullptr) continue;
+                if (place == stereo || place == left) juce::FloatVectorOperations::multiply (dynMag[0].data(), x.curve, n);
+                if (channels > 1 && (place == right || (place == stereo && (d.lr || d.ms)))) juce::FloatVectorOperations::multiply (dynMag[1].data(), x.curve, n);
+                if (place == mid)  juce::FloatVectorOperations::multiply (dynMag[2].data(), x.curve, n);
+                if (place == side) juce::FloatVectorOperations::multiply (dynMag[3].data(), x.curve, n);
             }
             const float* m[4] = { dynMag[0].data(), dynMag[1].data(), dynMag[2].data(), dynMag[3].data() };
             audioBuilder->makeSet (m, d, channels > 1);

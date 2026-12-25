@@ -89,12 +89,17 @@ namespace QmixUi
         bool dynShown() const;
         bool wantsWidthChange() const { return dynShown() != layoutDyn; }
         float desiredWidth() const { return 158.0f + (dynShown() ? 5.0f : 3.0f) * 86.0f + 40.0f; }
-        Knob freq, gain, q, thresh, range;
+        float desiredHeight() const { return expertShown() ? 172.0f : 90.0f; }
+        bool expertShown() const { return expert && dynShown(); }          // seconde rangée : temps, spectral, side chain
+        bool expert = false;
+        Knob freq, gain, q, thresh, range, attack, release, density, scLow, scHigh;
     private:
         QmixEditor& ed;
+        std::array<Knob*, 10> knobs() { return { &freq, &gain, &q, &thresh, &range, &attack, &release, &density, &scLow, &scHigh }; }
+        void toggle (const char* what);
         int current = -1;
         bool layoutDyn = false;
-        Rectangle<float> rType, rSlope, rPlace, rDyn, rOn, rDel;
+        Rectangle<float> rType, rSlope, rPlace, rDyn, rOn, rDel, rMore, rSpec, rTilt, rExt, rFree, rListen;
     };
 
     //------------------------------------------------------------------ courbe, analyseur, points des bandes
@@ -174,6 +179,8 @@ public:
     void showPlaceMenu (int band);
     void showQualityMenu();
     void showFlavourMenu();
+    void addSpeakers (juce::PopupMenu& m, int band, int firstId) const;
+    static constexpr int kModeOrder[4] = { qmix::zeroLatency, qmix::analog, qmix::naturalPhase, qmix::linearPhase };   // ordre des boutons
     juce::PopupMenu::Options menuAt() const;
     juce::String bandSummary (int b) const;
     float glow() const { return 0.25f * (float) (juce::jlimit (0, 3, proc.glowIdx.load()) + 1); }
@@ -210,15 +217,16 @@ private:
     float statusAlpha = 0.0f;
     int lastMidiAct = 0;
     juce::Rectangle<float> pill() const, pillPrev() const, pillNext() const, powerRect() const;
-    juce::Rectangle<float> segAnalyzer (int i) const, segRange (int i) const, segMode (int i) const;
+    juce::Rectangle<float> segAnalyzer (int i) const, segRange (int i) const, segMode (int i) const, segChar (int i) const;
     int hoverZone = 0;
     std::array<QmixProcessor::BandValues, qmix::kNumBands> lastVals;
     float lastOut = 0, lastScale = 0, lastColor = -1;
     int lastPresetSerial = 0;
     bool lastPower = true;
     float powerGlow = 1.0f;
-    int lastAnalyzer = -1, lastRange = -1, lastGlow = -1, lastMode = -1;
+    int lastAnalyzer = -1, lastRange = -1, lastGlow = -1, lastMode = -1, lastChar = -1;
     std::array<float, qmix::kNumBands> lastDyn {};
+    std::array<int, qmix::kNumBands> lastZones {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (QmixEditor)
 };

@@ -4,6 +4,7 @@
 using namespace juce;
 
 static std::function<void(QmixEditor*)> gTick;
+static float gNote = 0.0f;                                         // note tenue riche en harmoniques (capture de la bande spectrale)
 static void tickEditor (QmixEditor* ed) { gTick (ed); }
 static void runAudio (QmixProcessor& p, QmixEditor* ed, int blocks)
 {
@@ -19,6 +20,7 @@ static void runAudio (QmixProcessor& p, QmixEditor* ed, int blocks)
             float x = (b0 + b1 + b2 + w * 0.1848f) * 0.6f;
             ph += 110.0f / 48000.0f; ph2 += 2450.0f / 48000.0f;
             x += 0.08f * std::sin (MathConstants<float>::twoPi * ph) + 0.02f * std::sin (MathConstants<float>::twoPi * ph2);
+            if (gNote > 0.0f) { static float pn = 0; pn += 329.63f / 48000.0f; pn -= std::floor (pn); float n = 0; for (int h = 1; h < 40; ++h) n += std::sin (MathConstants<float>::twoPi * pn * (float) h) / std::sqrt ((float) h); x = 0.25f * x + gNote * n; }
             buf.setSample (0, i, x); buf.setSample (1, i, x * 0.9f + nd (rng) * 0.004f);
         }
         p.processBlock (buf, midi);
@@ -468,6 +470,14 @@ int main()
         p.setBandParam (3, "slope", s3); p.setBandParam (3, "gain", 2.0f);
         ed->selectBand (4); runAudio (p, ed.get(), 30); quiet(); ed->display.hover = 4; snap (*ed, "qmix_dyn.png", 2.0f);
         p.setBandParam (4, "dynauto", 0.0f); runAudio (p, ed.get(), 200); quiet(); snap (*ed, "qmix_dyn_auto.png", 2.0f); p.setBandParam (4, "dynauto", 1.0f);
+        // side chain libre, puis bande spectrale sur une note tenue
+        ed->panel.expert = true; ed->resized(); p.setBandParam (4, "scfilt", 1.0f); p.setBandParam (4, "sclow", 200.0f); p.setBandParam (4, "schigh", 1200.0f);
+        runAudio (p, ed.get(), 60); quiet(); snap (*ed, "qmix_sidechain.png", 2.0f); p.setBandParam (4, "scfilt", 0.0f);
+        gNote = 0.03f; p.setBandParam (4, "spec", 1.0f); p.setBandParam (4, "dynauto", 0.0f); p.setBandParam (4, "freq", 3000.0f); p.setBandParam (4, "q", 0.7f); p.setBandParam (4, "range", -8.0f); p.setBandParam (4, "thresh", 1.0f);
+        runAudio (p, ed.get(), 150); quiet(); snap (*ed, "qmix_spectral.png", 2.0f);
+        ed->panel.expert = false; ed->resized(); ed->selectBand (-1); runAudio (p, ed.get(), 20); quiet(); snap (*ed, "qmix_spectral_curve.png", 2.0f);
+        gNote = 0.0f; ed->selectBand (4); p.setBandParam (4, "dynauto", 1.0f); p.setBandParam (4, "freq", 6200.0f); p.setBandParam (4, "q", 3.0f); p.setBandParam (4, "range", -7.0f);
+        p.setBandParam (4, "spec", 0.0f); p.setBandParam (4, "scfilt", 0.0f); ed->panel.expert = false; ed->resized();
         p.phaseMode = qmix::linearPhase; p.prepareToPlay (48000.0, 512); ed->selectBand (-1); runAudio (p, ed.get(), 90); quiet(); snap (*ed, "qmix_linear.png", 2.0f); p.prepareToPlay (48000.0, 512);
         // même réglage, trois caractères (cloches à +4 / −4 dB et plateau bas +8 dB)
         p.phaseMode = qmix::analog; p.loadFactoryPreset (0); ed->selectBand (-1);

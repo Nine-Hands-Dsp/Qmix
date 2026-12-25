@@ -89,8 +89,8 @@ namespace qmix
     inline const char* placementName (int p) { static const char* n[numPlacements] = { "Stereo", "Left", "Right", "Mid", "Side" }; return n[std::clamp (p, 0, numPlacements - 1)]; }
     inline const char* placementShort (int p) { static const char* n[numPlacements] = { "ST", "L", "R", "M", "S" }; return n[std::clamp (p, 0, numPlacements - 1)]; }
 
-    enum PhaseMode { zeroLatency = 0, analog, linearPhase, numModes };
-    inline const char* modeName (int m) { static const char* n[numModes] = { "Zero Latency", "Analog", "Linear Phase" }; return n[std::clamp (m, 0, numModes - 1)]; }
+    enum PhaseMode { zeroLatency = 0, analog, linearPhase, naturalPhase, numModes };
+    inline const char* modeName (int m) { static const char* n[numModes] = { "Zero Latency", "Analog", "Linear Phase", "Natural Phase" }; return n[std::clamp (m, 0, numModes - 1)]; }
 
     //------------------------------------------------------------------ caractère du mode Analog (comportement de console)
     //  Clean   : les réglages tels quels (Q constant).
