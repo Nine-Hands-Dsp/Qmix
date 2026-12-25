@@ -1,5 +1,11 @@
 # QMix - historique des modifications
 
+## 1.7.3 (25 déc. 2026)
+- Bandes spectrales plus précises, surtout avec un Q élevé, un plateau, un Tilt Shelf ou un gain fixe en plus de la plage.
+- Bandes spectrales en Linear Phase Low : réaction corrigée.
+- Une bande spectrale ne change plus le mode des autres bandes : elle seule passe en phase linéaire, les autres restent en Zero Latency, Analog ou Natural Phase.
+- Side chain filtré : avec un seuil automatique, la bande écoute sa propre zone. Le filtre libre et l'écoute au casque passent la bande en seuil manuel.
+
 ## 1.7.2 (25 déc. 2026)
 - Une taille de fenêtre tirée au coin est gardée au pixel près quand la fenêtre est fermée puis rouverte.
 

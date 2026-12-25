@@ -471,7 +471,7 @@ int main()
         ed->selectBand (4); runAudio (p, ed.get(), 30); quiet(); ed->display.hover = 4; snap (*ed, "qmix_dyn.png", 2.0f);
         p.setBandParam (4, "dynauto", 0.0f); runAudio (p, ed.get(), 200); quiet(); snap (*ed, "qmix_dyn_auto.png", 2.0f); p.setBandParam (4, "dynauto", 1.0f);
         // side chain libre, puis bande spectrale sur une note tenue
-        ed->panel.expert = true; ed->resized(); p.setBandParam (4, "scfilt", 1.0f); p.setBandParam (4, "sclow", 200.0f); p.setBandParam (4, "schigh", 1200.0f);
+        ed->panel.expert = true; ed->resized(); p.setBandParam (4, "dynauto", 1.0f); p.setBandParam (4, "scfilt", 1.0f); p.setBandParam (4, "sclow", 200.0f); p.setBandParam (4, "schigh", 1200.0f);
         runAudio (p, ed.get(), 60); quiet(); snap (*ed, "qmix_sidechain.png", 2.0f); p.setBandParam (4, "scfilt", 0.0f);
         gNote = 0.03f; p.setBandParam (4, "spec", 1.0f); p.setBandParam (4, "dynauto", 0.0f); p.setBandParam (4, "freq", 3000.0f); p.setBandParam (4, "q", 0.7f); p.setBandParam (4, "range", -8.0f); p.setBandParam (4, "thresh", 1.0f);
         runAudio (p, ed.get(), 150); quiet(); snap (*ed, "qmix_spectral.png", 2.0f);

@@ -256,7 +256,21 @@ BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e,
     density.format = pct;
     scLow.format = scHigh.format = [] (float v) { return hzStr (v); };
     // toucher un des deux bords passe le filtre du side chain en réglage libre
-    scLow.onAdjust = scHigh.onAdjust = [this] { if (current >= 0 && ed.proc.bandParam[current].scFilt->load() < 0.5f) { ed.proc.setBandParam (current, "scfilt", 1.0f); repaint(); } };
+    scLow.onAdjust = scHigh.onAdjust = [this]
+    {
+        const auto& bp = ed.proc.bandParam[current >= 0 ? current : 0];
+        if (current >= 0 && (bp.scFilt->load() < 0.5f || bp.dynauto->load() < 0.5f)) { ed.proc.setBandParam (current, "dynauto", 1.0f); ed.proc.setBandParam (current, "scfilt", 1.0f); repaint(); }
+    };
+}
+
+// filtre libre et écoute du side chain : ils demandent un seuil manuel, comme l'attaque et le retour
+void QmixEditor::toggleManual (int band, const char* what)
+{
+    const bool manual = proc.bandParam[band].dynauto->load() > 0.5f;
+    const bool on = proc.apvts.getRawParameterValue (QmixProcessor::bandId (band, what))->load() > 0.5f;
+    if (! manual) proc.setBandParam (band, "dynauto", 1.0f);
+    proc.setBandParam (band, what, on && manual ? 0.0f : 1.0f);
+    panel.repaint();
 }
 
 void BandPanel::toggle (const char* what)
@@ -321,7 +335,8 @@ void BandPanel::tick()
     const auto& bp = ed.proc.bandParam[current];
     auto look = [] (Knob& k, bool on) { if (k.enabledLook != on) { k.enabledLook = on; k.repaint(); } };
     look (density, bp.spec->load() > 0.5f);
-    const bool freeSc = bp.scFilt->load() > 0.5f && bp.spec->load() < 0.5f;                  // Spectral écoute toujours toute la bande
+    const bool manual = bp.dynauto->load() > 0.5f;                                          // Dynamics Auto : attaque, retour et écoute sont ceux de la bande
+    const bool freeSc = manual && bp.scFilt->load() > 0.5f && bp.spec->load() < 0.5f;       // Spectral écoute toujours toute la bande
     look (scLow, freeSc); look (scHigh, freeSc);
     for (auto* k : knobs()) if (k->isVisible()) k->tick();
 }
@@ -409,9 +424,10 @@ void BandPanel::paint (Graphics& g)
         chip (rSpec, "SPECTRAL", true, spec);
         chip (rTilt, "TILT", spec, spec && bp.tilt->load() > 0.5f);
         chip (rExt, ext ? "SC EXT" : "SC INT", true, ext);
-        chip (rFree, fr && ! spec ? "FREE" : "BAND", ! spec, fr && ! spec);
-        chip (rListen, String(), true, aud);
-        QmixMenu::drawIco (g, QmixMenu::icoListen, Rectangle<float> (13.0f * s, 13.0f * s).withCentre (rListen.getCentre()), aud ? cText : cDim);
+        const bool manual = bp.dynauto->load() > 0.5f, free = fr && manual && ! spec;
+        chip (rFree, free ? "FREE" : "BAND", ! spec, free);
+        chip (rListen, String(), true, aud && manual);
+        QmixMenu::drawIco (g, QmixMenu::icoListen, Rectangle<float> (13.0f * s, 13.0f * s).withCentre (rListen.getCentre()), aud && manual ? cText : cDim);
     }
 
     // marche / arrêt et suppression (colonne de droite)
@@ -449,8 +465,8 @@ void BandPanel::mouseDown (const MouseEvent& e)
     else if (rSpec.contains (p))   toggle ("spec");
     else if (rTilt.contains (p))   toggle ("spectilt");
     else if (rExt.contains (p))    toggle ("scext");
-    else if (rFree.contains (p))   toggle ("scfilt");
-    else if (rListen.contains (p)) toggle ("scaud");
+    else if (rFree.contains (p) && ed.proc.bandParam[current].spec->load() < 0.5f) ed.toggleManual (current, "scfilt");
+    else if (rListen.contains (p)) ed.toggleManual (current, "scaud");
     else if (rOn.contains (p))  ed.proc.setBandParam (current, "on", v.on ? 0.0f : 1.0f);
     else if (rDel.contains (p)) { ed.proc.deleteBand (current); ed.selectBand (-1); }
 }
@@ -505,9 +521,9 @@ void Display::rebuildCurves()
     std::fill (sumDb.begin(), sumDb.end(), 0.0f);
     auto curve = [&] (const QmixProcessor::BandValues& v, double gainDb, bool dynBand, std::vector<float>& out)
     {
-        // phase linéaire : module analogique exact ; sinon : moteur du mode
+        // phase linéaire, Natural et bandes spectrales : module analogique exact ; sinon : moteur du mode
         ignoreUnused (dynBand);
-        if (mode == qmix::linearPhase || mode == qmix::naturalPhase || ed.proc.engineQuality() >= 0)
+        if (mode == qmix::linearPhase || mode == qmix::naturalPhase || (v.spectral && v.dyn))
         {
             const auto d = qmix::designAnalog (v.type, v.freq, gainDb, v.q, v.slope);
             for (int i = 0; i < kPts; ++i) out[(size_t) i] = (float) qmix::analogDb (d, freqs[(size_t) i]);
@@ -753,7 +769,7 @@ void Display::paint (Graphics& g)
     {
         const auto& bp = ed.proc.bandParam[ed.selected];
         const auto v = ed.proc.bandValues (ed.selected);
-        if (v.used && isDyn[(size_t) ed.selected] && ! v.spectral && bp.scFilt->load() > 0.5f)
+        if (v.used && isDyn[(size_t) ed.selected] && ! v.spectral && bp.dynauto->load() > 0.5f && bp.scFilt->load() > 0.5f)
         {
             const float a = xOf (jmin (bp.scLow->load(), bp.scHigh->load())), b = xOf (jmax (bp.scLow->load(), bp.scHigh->load())), y = p.getBottom() - 7.0f * s;
             const auto c = bandColour (ed.selected);
@@ -1423,8 +1439,9 @@ void QmixEditor::showBandMenu (int band)
     dynm.addItem (631, "Spectral Tilt", bp.spec->load() > 0.5f, bp.tilt->load() > 0.5f);
     PopupMenu scm;
     scm.addItem (640, "External", true, bp.scExt->load() > 0.5f);
-    scm.addItem (641, "Free Filtering", true, bp.scFilt->load() > 0.5f);
-    scm.addItem (642, "Listen", true, bp.scAud->load() > 0.5f);
+    const bool manual = bp.dynauto->load() > 0.5f;                                          // seuil automatique : la bande écoute toujours sa propre zone
+    scm.addItem (641, "Free Filtering", bp.spec->load() < 0.5f, manual && bp.scFilt->load() > 0.5f);
+    scm.addItem (642, "Listen", true, manual && bp.scAud->load() > 0.5f);
     m.addSubMenu ("Dynamics", dynm, qmix::dynActive (v.dyn, v.type, v.range));
     m.addSubMenu ("Side Chain", scm, qmix::dynActive (v.dyn, v.type, v.range));
     m.addSeparator();
@@ -1446,7 +1463,8 @@ void QmixEditor::showBandMenu (int band)
         else if (r >= 630 && r < 643)
         {
             const char* id = r == 630 ? "spec" : r == 631 ? "spectilt" : r == 640 ? "scext" : r == 641 ? "scfilt" : "scaud";
-            proc.setBandParam (band, id, proc.apvts.getRawParameterValue (QmixProcessor::bandId (band, id))->load() > 0.5f ? 0.0f : 1.0f);
+            if (r >= 641) toggleManual (band, id);
+            else proc.setBandParam (band, id, proc.apvts.getRawParameterValue (QmixProcessor::bandId (band, id))->load() > 0.5f ? 0.0f : 1.0f);
             panel.repaint();
         }
         else if (r >= 340 && r < 400) proc.setBandParam (band, "spk", (float) (r - 340));

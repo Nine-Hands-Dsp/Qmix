@@ -160,11 +160,12 @@ public:
         uint64 h = 1469598103934665603ull;
         auto add = [&h] (double v) { uint64 u; std::memcpy (&u, &v, 8); h = (h ^ u) * 1099511628211ull; h ^= h >> 29; };
         const int quality = proc.engineQuality();
-        add (quality); add (proc.currentRate.load()); add (proc.scaleParam->load()); add (proc.chans.channels);
+        const bool split = proc.phaseMode.load() != qmix::linearPhase;                 // seules les bandes spectrales passent par ici
+        add (quality); add (split); add (proc.currentRate.load()); add (proc.scaleParam->load()); add (proc.chans.channels);
         for (int b = 0; b < qmix::kNumBands; ++b)
         {
             const auto v = proc.bandValues (b);
-            if (! v.used || ! v.on) continue;
+            if (! v.used || ! v.on || (split && ! proc.spectralBand (b))) continue;
             add (b + 1);
             if (qmix::linearDynamics (quality) && qmix::dynActive (v.dyn, v.type, v.range)) continue;
             add (v.type); add (v.freq); add (v.gain); add (v.q); add (v.slope); add (v.place); add (v.speakers);
@@ -189,7 +190,7 @@ public:
         }
         const int side = proc.getBusCount (true) > 1 ? proc.getChannelCountOfBus (true, 1) : 0;
         bank->prepareSpectral (jmax (proc.chans.channels, side));
-        bank->dry.prepare (proc.chans.channels * 2, bank->latency(), proc.maxBlock * 2);
+        bank->dry.prepare (proc.chans.channels * 2 + side, bank->latency(), proc.maxBlock * 2);
         eng = bank.release();
         built = sig;
         if (direct) proc.engine = eng;
@@ -234,10 +235,11 @@ private:
         const double scale = proc.scaleParam->load() * 0.01, df = e.fs / e.N;
         for (auto& h : H) h.assign ((size_t) n, 1.0);
         s.ms = s.lr = false; s.dynMask = 0;
+        const bool split = proc.phaseMode.load() != qmix::linearPhase;
         for (int b = 0; b < qmix::kNumBands; ++b)
         {
             const auto v = proc.bandValues (b);
-            if (! v.used || ! v.on || ! qmix::actsOn (proc.chans.g[group], v.speakers, v.place)) continue;
+            if (! v.used || ! v.on || (split && ! proc.spectralBand (b)) || ! qmix::actsOn (proc.chans.g[group], v.speakers, v.place)) continue;
             if (qmix::linearDynamics (e.quality) && qmix::dynActive (v.dyn, v.type, v.range)) { s.dynMask |= 1u << b; continue; }
             const auto d = qmix::designAnalog (v.type, v.freq, v.gain * scale, v.q, v.slope);
             const int place = e.channels > 1 ? v.place : (int) qmix::stereo;
@@ -328,7 +330,7 @@ bool QmixProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 double QmixProcessor::getTailLengthSeconds() const
 {
     const int q = engineQuality();
-    return (q >= 0 ? (double) qmix::linearLength (q, jmax (1.0, sr)) : phaseMode.load() == qmix::naturalPhase ? (double) qmix::kNaturalTaps : 0.0) / jmax (1.0, sr);
+    return ((q >= 0 ? (double) qmix::linearLength (q, jmax (1.0, sr)) : 0.0) + (phaseMode.load() == qmix::naturalPhase ? (double) qmix::kNaturalTaps : 0.0)) / jmax (1.0, sr);
 }
 
 bool QmixProcessor::spectralWanted() const
@@ -338,11 +340,22 @@ bool QmixProcessor::spectralWanted() const
     return false;
 }
 
+bool QmixProcessor::spectralBand (int b) const
+{
+    const auto& p = bandParam[b];
+    return p.used->load() > 0.5f && p.on->load() > 0.5f && p.spec->load() > 0.5f && p.dyn->load() > 0.5f && qmix::hasSpectral ((int) p.type->load());
+}
+
+int QmixProcessor::shortLatency() const
+{
+    const int mode = phaseMode.load();
+    return (mode == qmix::naturalPhase ? qmix::kNaturalLatency : 0) + qmix::CharacterStage::latencyFor ((int) characterParam->load(), mode == qmix::linearPhase);
+}
+
 int QmixProcessor::currentLatency() const
 {
     const int q = engineQuality();
-    return (q >= 0 ? qmix::linearLatency (q, jmax (1.0, currentRate.load())) : phaseMode.load() == qmix::naturalPhase ? qmix::kNaturalLatency : 0)
-         + qmix::CharacterStage::latencyFor ((int) characterParam->load(), q >= 0);
+    return (q >= 0 ? qmix::linearLatency (q, jmax (1.0, currentRate.load())) : 0) + shortLatency();
 }
 
 void QmixProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -355,7 +368,7 @@ void QmixProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     chans.set (getChannelLayoutOfBus (false, 0));
     dryBuf.setSize (qmix::kMaxChannels, maxBlock * 2);
     monoTmp.assign ((size_t) maxBlock * 2, 0.0f);
-    for (int c = 0; c < qmix::kMaxChannels; ++c) for (auto* v : { &work[c], &trig[c], &ext[c], &listen[c] }) v->assign ((size_t) maxBlock * 2, 0.0);
+    for (int c = 0; c < qmix::kMaxChannels; ++c) for (auto* v : { &work[c], &trig[c], &ext[c], &late[c], &lateExt[c], &listen[c] }) v->assign ((size_t) maxBlock * 2, 0.0);
     for (int b = 0; b < qmix::kNumBands; ++b) { dsp[b].stop(); dsp[b].tType = dsp[b].fType = -1; dynDb[b] = 0.0f; }
     sScale = scaleParam->load() * 0.01;
     outSmooth = Decibels::decibelsToGain ((double) outParam->load());
@@ -560,7 +573,7 @@ void QmixProcessor::updateDetector (int b, int type, double freq, double q, doub
     const double thrPos = p.thresh->load();
     const bool automatic = p.dynauto->load() < 0.5f;                    // Dynamics Auto : seuil, attaque et retour automatiques
     const double atk = automatic ? 0.5 : p.attack->load(), rel = automatic ? 0.5 : p.release->load();
-    const bool freeFilter = p.scFilt->load() > 0.5f;                    // filtre du side chain : celui de la bande, ou libre entre deux fréquences
+    const bool freeFilter = p.scFilt->load() > 0.5f && ! automatic;     // filtre du side chain : celui de la bande, ou libre entre deux fréquences (seuil manuel)
     const double low = freeFilter ? (double) p.scLow->load() : 0.0, high = freeFilter ? (double) p.scHigh->load() : 0.0;
     if (type != d.fType || freq != d.fFreq || q != d.fQ || low != d.fLow || high != d.fHigh)
     {
@@ -614,7 +627,7 @@ void QmixProcessor::detect (int b, int place, unsigned speakers, const Io& io, i
     dsp[b].det.process (x, count, n, dsp[b].ds, g);
 }
 
-void QmixProcessor::runBands (const Io& io, int n, int mode)
+void QmixProcessor::runBands (const Io& io, int n, int mode, bool split)
 {
     const double scale = scaleParam->load() * 0.01;
     constexpr int kSub = 64;
@@ -634,7 +647,8 @@ void QmixProcessor::runBands (const Io& io, int n, int mode)
         const int type  = (int) p.type->load();
         const double rng = (double) p.range->load();
         const bool isDyn = qmix::dynActive (p.dyn->load() > 0.5f, type, rng);
-        const bool active = p.used->load() > 0.5f && p.on->load() > 0.5f;
+        const bool away = split && spectralBand (b);                           // cette bande est dans le moteur Linear Phase
+        const bool active = p.used->load() > 0.5f && p.on->load() > 0.5f && ! away;
         const double slopeDb = qmix::slopeDbFromPos (p.slope->load());
         const int slope = qmix::slopeKey (type, slopeDb);
         const int place = (int) p.place->load();
@@ -644,7 +658,7 @@ void QmixProcessor::runBands (const Io& io, int n, int mode)
         if (! active && d.amt < 1.0e-5)
         {
             if (d.primed) d.stop();
-            dynDb[b] = 0.0f;
+            if (! away) dynDb[b] = 0.0f;
             continue;
         }
         if (! d.primed) { d.stop(); d.sFreq = tf; d.sGain = tg; d.sQ = tq; d.sRange = rng; d.primed = true; d.lastType = type; d.lastSlope = slope; d.lastMode = modeKey; d.dynMix = isDyn ? 1.0 : 0.0; if (fresh && active) d.amt = 1.0; }
@@ -696,9 +710,9 @@ void QmixProcessor::runBands (const Io& io, int n, int mode)
                 }
                 else std::fill (w, w + len, 0.0);
                 d.action = w[len - 1];
-                dynDb[b] = (float) ((lim < 0 ? -1.0 : 1.0) * jmin (g[len - 1], maxDyn) * sc * d.dynMix);
+                if (! away) dynDb[b] = (float) ((lim < 0 ? -1.0 : 1.0) * jmin (g[len - 1], maxDyn) * sc * d.dynMix);
             }
-            else if (dynDb[b].load() != 0.0f || d.det.peak != 0.0 || d.full.n > 0) { d.det.reset(); d.full.restart(); dynDb[b] = 0.0f; d.action = 0.0; }
+            else if ((! away && dynDb[b].load() != 0.0f) || d.det.peak != 0.0 || d.full.n > 0) { d.det.reset(); d.full.restart(); if (! away) dynDb[b] = 0.0f; d.action = 0.0; }
 
             //---------------------------------------------------------- coefficients (seulement si un réglage a bougé)
             const double gNow = gainType ? d.sGain * sc * d.amt : 0.0;
@@ -768,7 +782,7 @@ void QmixProcessor::retireEngine()
     for (auto& r : retired) { qmix::LinearBank* none = nullptr; if (r.compare_exchange_strong (none, engine)) { engine = nullptr; return; } }
 }
 
-void QmixProcessor::runLinear (const Io& io, int n)
+void QmixProcessor::runLinear (const Io& io, int n, bool split)
 {
     double g[64], t[qmix::kMaxChannels][64];
     const double* x[qmix::kMaxChannels];
@@ -782,6 +796,7 @@ void QmixProcessor::runLinear (const Io& io, int n)
     {
         auto& p = bandParam[b];
         const bool sp = spectralOn (b);
+        if (split && ! sp) return qmix::LinearEngine::Node { b, (int) qmix::bell, (int) qmix::stereo, 1000.0, 0.0, 1.0, 12.0 };   // bande déjà repartie : neutre
         const double gain = jlimit (-30.0, 30.0, (double) p.gain->load() + (sp ? 0.0 : action)) * scale;
         qmix::LinearEngine::Node node { b, (int) p.type->load(), (int) p.place->load(), (double) p.freq->load(), gain, (double) p.q->load(), qmix::slopeDbFromPos (p.slope->load()) };
         if (sp && bank.serial[b] != 0) { node.curve = bank.spectral[(size_t) b]->data(); node.serial = bank.serial[b]; }
@@ -797,17 +812,18 @@ void QmixProcessor::runLinear (const Io& io, int n)
         {
             const bool in = (mask & (1u << b)) != 0, sp = in && spectralOn (b);
             if (! sp && ! bank.spectral.empty() && bank.spectral[(size_t) b]->active()) { bank.spectral[(size_t) b]->reset(); bank.serial[b] = 0; zoneView[b].count = 0; }
-            if (! in) { hopGain[b] = 0.0f; if (dsp[b].primed) { dsp[b].stop(); dynDb[b] = 0.0f; } continue; }
+            if (! in || (split && ! sp)) { hopGain[b] = 0.0f; if (! split && dsp[b].primed) { dsp[b].stop(); dynDb[b] = 0.0f; } continue; }
             auto& p = bandParam[b];
-            const double rng = sp ? rangeOf (b) : p.dyn->load() > 0.5f ? (double) p.range->load() : 0.0;
-            dsp[b].primed = true;
-            updateDetector (b, (int) p.type->load(), p.freq->load(), p.q->load(), rng);
             if (sp)
             {
+                if (! split && dsp[b].primed) dsp[b].stop();
                 hopGain[b] = 0.0f;
                 bank.spectral[(size_t) b]->push (x, gather (b, (int) p.place->load(), speakersOf (b), io, pos, len, x, t), len);
                 continue;
             }
+            const double rng = p.dyn->load() > 0.5f ? (double) p.range->load() : 0.0;
+            dsp[b].primed = true;
+            updateDetector (b, (int) p.type->load(), p.freq->load(), p.q->load(), rng);
             detect (b, (int) p.place->load(), speakersOf (b), io, pos, len, g);
             if (hopStart) hopGain[b] = (float) ((rng < 0 ? -1.0 : 1.0) * jmin (g[0], std::abs (rng)));
         }
@@ -821,19 +837,19 @@ void QmixProcessor::runLinear (const Io& io, int n)
                 auto& p = bandParam[b]; auto& s = *bank.spectral[(size_t) b];
                 qmix::SpectralBand::Settings q;
                 q.type = (int) p.type->load(); q.freq = p.freq->load(); q.q = qmix::hasQ (q.type) ? (double) p.q->load() : 1.0; q.slope = qmix::slopeDbFromPos (p.slope->load());
-                q.range = rangeOf (b); q.density = p.dens->load(); q.tilt = p.tilt->load() > 0.5f;
-                q.autoThresh = dsp[b].ds.autoThresh; q.thresh = qmix::threshDbFromPos (p.thresh->load());
+                q.range = rangeOf (b); q.gain = p.gain->load(); q.density = p.dens->load(); q.tilt = p.tilt->load() > 0.5f;
                 const bool automatic = p.dynauto->load() < 0.5f;
+                q.autoThresh = automatic || qmix::threshIsAuto (p.thresh->load()); q.thresh = qmix::threshDbFromPos (p.thresh->load());
                 q.attack = automatic ? 0.5 : p.attack->load(); q.release = automatic ? 0.5 : p.release->load();
                 s.analyse (q);
-                const bool acts = s.makeCurve (first.K / 2 - 2, scale);
+                const bool acts = s.makeCurve (scale);
                 bank.serial[b] = acts ? jmax (1u, bank.serial[b] + 1) : 0u;
                 dynDb[b] = s.deepestAction();
                 auto& view = zoneView[b]; float low = 0, high = 0;
                 if (acts || view.count.load() != 0) { const int zones = s.copyZones (view.gain, low, high); view.low = low; view.high = high; view.count = acts ? zones : 0; view.serial.fetch_add (1); }
             }
             for (int k = 0; k < bank.size(); ++k) bank[k].endHop (hopGain, shown, makeNode);
-            for (int b = 0; b < qmix::kNumBands; ++b) if ((mask & (1u << b)) && ! spectralOn (b)) dynDb[b] = (float) (shown[b] * scale);
+            if (! split) for (int b = 0; b < qmix::kNumBands; ++b) if ((mask & (1u << b)) && ! spectralOn (b)) dynDb[b] = (float) (shown[b] * scale);
         }
         pos += len;
     }
@@ -894,7 +910,7 @@ void QmixProcessor::runNatural (int n)
 int QmixProcessor::auditionBand() const
 {
     for (int b = 0; b < qmix::kNumBands; ++b)
-        if (bandParam[b].scAud->load() > 0.5f && bandParam[b].used->load() > 0.5f && qmix::canBeDynamic ((int) bandParam[b].type->load())) return b;
+        if (bandParam[b].scAud->load() > 0.5f && bandParam[b].used->load() > 0.5f && bandParam[b].dynauto->load() > 0.5f && qmix::canBeDynamic ((int) bandParam[b].type->load())) return b;
     return -1;
 }
 
@@ -991,12 +1007,14 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
 
     const int mode = phaseMode.load();
     const int wanted = engineQuality();                                  // moteur Linear Phase : résolution demandée, -1 sans lui
-    const bool linear = wanted >= 0, naturalMode = ! linear && mode == qmix::naturalPhase;
+    const bool engineOn = wanted >= 0, linear = mode == qmix::linearPhase, split = engineOn && ! linear;   // split : seules les bandes spectrales y passent
+    const bool naturalMode = mode == qmix::naturalPhase;
     const int charMode = jlimit (0, 2, (int) characterParam->load());
     const int fadeLen = jmax (1, (int) (0.04 * sr));
-    if (wanted != activeEngine || (! linear && mode != activeMode))
+    if (wanted != activeEngine || mode != activeMode)
     {
-        if (linear != (activeEngine >= 0) || ! linear) { fadeIn = fadeLen; retireEngine(); }   // changement de mode : court fondu d'entrée
+        if (engineOn != (activeEngine >= 0) || ! engineOn) { fadeIn = fadeLen; retireEngine(); }   // changement de mode : court fondu d'entrée
+        else if (mode != activeMode) fadeIn = fadeLen;
         for (auto& d : dsp) d.stop();
         for (auto& f : corrector) f.reset();
         for (auto& b : natural) b.used = false;
@@ -1005,7 +1023,7 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     }
     activeMode = mode; activeEngine = wanted;
     if (charMode != activeCharacter) { activeCharacter = charMode; character.reset(); fadeIn = fadeLen; }
-    if (linear)
+    if (engineOn)
     {
         // rendu hors temps réel (bounce) : on attend les filtres à jour, le fichier ne contient jamais un réglage en retard
         if (isNonRealtime() && designer->built.load() != designer->signature())
@@ -1016,15 +1034,16 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         if (newEngine.load() != nullptr)
             if (engine == nullptr || (retireEngine(), engine == nullptr)) { engine = newEngine.exchange (nullptr); fadeIn = fadeLen; }
     }
-    const bool ready = ! linear || engine != nullptr;                    // sans moteur : silence (sinon un court passage non retardé)
+    const bool ready = ! engineOn || engine != nullptr;                    // sans moteur : silence (sinon un court passage non retardé)
     if (! ready) fadeIn = fadeLen;
 
     // chemin sec (Power), retardé de la latence
-    const int extra = (naturalMode ? qmix::kNaturalLatency : 0) + qmix::CharacterStage::latencyFor (charMode, linear);
+    const int extra = shortLatency();
     for (int c = 0; c < numCh; ++c)
     {
         dryBuf.copyFrom (c, 0, buffer, c, 0, n);
-        if (linear && ready) engine->dry.run (dryBuf.getWritePointer (c), c, n, engine->latency());
+        if (engineOn && ready) engine->dry.run (dryBuf.getWritePointer (c), c, n, engine->latency());
+        if (split) { const float* x = dryBuf.getReadPointer (c); double* y = late[c].data(); for (int i = 0; i < n; ++i) y[i] = x[i]; }     // entrée alignée sur la sortie du moteur
         dryShort.run (dryBuf.getWritePointer (c), c, n, extra);
     }
     dryShort.advance (n);
@@ -1032,8 +1051,16 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     //-------------------------------------------------------------- égalisation
     for (int c = 0; c < numCh; ++c) { const float* x = buffer.getReadPointer (c); for (int i = 0; i < n; ++i) w[c][i] = x[i]; std::copy_n (w[c], n, trig[c].data()); }
     const Io io { w, in, side, sideCh };
-    if (! linear) { runBands (io, n, mode); if (naturalMode) runNatural (n); }
-    else if (ready) runLinear (io, n);
+    if (engineOn && ready) runLinear (io, n, split);
+    if (! linear && ready)
+    {
+        // les autres bandes suivent, dans leur mode ; elles écoutent l'entrée retardée d'autant
+        const double* in2[qmix::kMaxChannels]; const double* side2[qmix::kMaxChannels];
+        for (int c = 0; c < qmix::kMaxChannels; ++c) { in2[c] = late[c].data(); side2[c] = lateExt[c].data(); }
+        if (split) for (int c = 0; c < sideCh; ++c) { std::copy_n (side[c], n, lateExt[c].data()); engine->dry.run (lateExt[c].data(), chans.channels * 2 + c, n, engine->latency()); }
+        runBands (split ? Io { w, in2, side2, sideCh } : io, n, mode, split);
+        if (naturalMode) runNatural (n);
+    }
 
     //-------------------------------------------------------------- couleur de console (Analog CRISP / Vintage), après l'égalisation
     {
@@ -1066,7 +1093,7 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         for (int c = 0; c < numCh; ++c)
         {
             double* y = listen[c].data();
-            if (linear && ready) engine->dry.run (y, chans.channels + c, n, engine->latency());
+            if (engineOn && ready) engine->dry.run (y, chans.channels + c, n, engine->latency());
             listenShort.run (y, c, n, extra);
             m = listenMix;
             for (int i = 0; i < n; ++i) { m = goal > m ? jmin (goal, m + step) : jmax (goal, m - step); w[c][i] += m * (y[i] - w[c][i]); }
@@ -1075,7 +1102,7 @@ void QmixProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
         listenShort.advance (n);
         if (listenMix <= 0.0) { listenBand = -1; listenShort.clear(); }
     }
-    if (linear && ready) engine->dry.advance (n);
+    if (engineOn && ready) engine->dry.advance (n);
 
     //-------------------------------------------------------------- sortie + Power (fondu, sans clic)
     const double outT = Decibels::decibelsToGain ((double) outParam->load());
@@ -1113,7 +1140,7 @@ void QmixProcessor::processBlockBypassed (AudioBuffer<float>& buffer, MidiBuffer
     const int numCh = jmin (chans.channels, buffer.getNumChannels());
     const int n = buffer.getNumSamples(), wanted = engineQuality();
     const bool linear = wanted >= 0 && engine != nullptr;
-    const int extra = (wanted < 0 && phaseMode.load() == qmix::naturalPhase ? qmix::kNaturalLatency : 0) + qmix::CharacterStage::latencyFor ((int) characterParam->load(), wanted >= 0);
+    const int extra = shortLatency();
     for (int c = 0; c < numCh; ++c)
     {
         if (linear) engine->dry.run (buffer.getWritePointer (c), c, n, engine->latency());

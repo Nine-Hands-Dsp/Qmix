@@ -25,24 +25,25 @@ namespace qmix
     class SpectralBand
     {
     public:
-        static constexpr double kLowest = 3.30, kHigh = 24000.0;
+        static constexpr double kLowest = 3.3, kHigh = 24000.0;
 
         struct Settings
         {
             int type = bell; double freq = 1000, q = 1, slope = 12, range = 0;       // plage signée (dB)
             double density = 0.5; bool tilt = true, autoThresh = false; double thresh = -20;
             double attack = 0.5, release = 0.5;
+            double gain = 0;                                                          // gain fixe de la bande : la forme de l'action en dépend
         };
 
         // un exemplaire par bande ; N : longueur du filtre à phase linéaire
         void prepare (double rate, int filterLength, int maxChannels)
         {
-            fs = rate; N = filterLength; H = linearHop (rate); M = 2048 * linearRateFactor (rate);
+            fs = rate; N = filterLength; H = linearHop (rate); M = std::min (2048 * linearRateFactor (rate), N / 4);
             fft = std::make_unique<juce::dsp::FFT> ((int) std::round (std::log2 ((double) M)));
             win.resize ((size_t) M); for (int i = 0; i < M; ++i) win[(size_t) i] = (float) ((1.0 - std::cos (2.0 * kPi * i / M)) * 2.0 / M);     // sinus d'amplitude 1 -> 1
             input.assign ((size_t) maxChannels, std::vector<float> ((size_t) (M + H), 0.0f));
-            buf.assign ((size_t) M * 2, 0.0f); power.assign ((size_t) M / 2 + 1, 0.0f); weight.assign ((size_t) M / 2 + 1, 0.0f);
-            shape.assign ((size_t) N / 2 + 1, 0.0f); curve.assign ((size_t) N / 2 + 1, 1.0f); zoneOf.assign ((size_t) N / 2 + 1, -1); mag.assign ((size_t) N / 2 + 1, 1.0);
+            buf.assign ((size_t) M * 2, 0.0f); power.assign ((size_t) M / 2 + 1, 0.0f); 
+            shape.assign ((size_t) N / 2 + 1, 0.0f); curve.assign ((size_t) N / 2 + 1, 1.0f); zoneOf.assign ((size_t) N / 2 + 1, -1); mag.assign ((size_t) N / 2 + 1, 1.0); still = mag;
             zones.assign (kMaxZones, {}); kernel.assign ((size_t) (M / 2 + 1) * 4 + kMaxZones * 6, 0.0f);
             histLen = N / H / 2 + 6; hist.assign ((size_t) histLen * kMaxZones, 0.0f); level.assign (kMaxZones, 0.0f);
             built = {}; built.freq = -1; reset();
@@ -67,12 +68,12 @@ namespace qmix
         void analyse (const Settings& s)
         {
             fill = 0;
-            if (s.type != built.type || s.freq != built.freq || s.q != built.q || s.slope != built.slope || s.range != built.range || s.density != built.density || s.tilt != built.tilt) build (s);
+            if (s.type != built.type || s.freq != built.freq || s.q != built.q || s.slope != built.slope || s.range != built.range || s.density != built.density || s.tilt != built.tilt || s.gain != built.gain) build (s);
             auto c = [this] (double ms) { return ms <= 0.0 ? 1.0 : 1.0 - std::exp (-1000.0 * H / (ms * fs)); };
             const double cA = c (attackMs (s.attack, centre)), cR = c (releaseMs (s.release, centre)), cM = c (4369.0);
 
-            // une transformée tous les deux pas (fenêtres de Hann à moitié recouvertes) ; le lissage, lui, avance à chaque pas
-            if ((++hops & 1) == 0) listen();
+            // fenêtres de Hann à moitié recouvertes ; le lissage, lui, avance à chaque pas
+            if (++hops % (M / (2 * H)) == 0) listen();
             const double R = std::abs (s.range);
             double t = s.thresh;
             if (s.autoThresh)
@@ -125,9 +126,10 @@ namespace qmix
         }
 
     public:
-        // gain de chaque raie du filtre, avec l'action d'il y a « ago » pas ; faux : aucune action
-        bool makeCurve (int ago, double mix)
+        // gain de chaque raie du filtre, avec l'action de l'instant où ce filtre servira ; faux : aucune action
+        bool makeCurve (double mix)
         {
+            const int ago = N / H / 2 - M / (2 * H);
             if (quiet > histLen) { deepest = 0.0f; std::fill (shown, shown + kMaxZones, 1.0f); return false; }
             const float* from = hist.data() + (size_t) ((histPos - ago + 2 * histLen) % histLen) * kMaxZones;
             float a[kMaxZones], most = 0.0f;
@@ -167,23 +169,27 @@ namespace qmix
         }
 
         // étendue où la bande peut agir : celle de la dynamique pour une cloche, élargie du côté libre pour un plateau
-        static DynSpan reachOf (int type, double hz, double q)
+        static DynSpan reachOf (int type, double hz, double q, double slope)
         {
             auto s = dynSpan (type, hz, q);
-            if (type == bell) { s.high = std::min (s.high, kHigh); return s; }
-            const double side = 0.9966 * std::exp (0.5 * std::asinh (1.41421356237 / std::clamp (q, 0.025, 40.0)));
+            if (type == bell)
+            {
+                const double steep = std::exp (0.02 * std::clamp ((slope - 12.0) / 36.0, 0.0, 1.0));
+                s.low /= steep; s.high = std::min (s.high * steep, kHigh); return s;
+            }
+            const double side = std::exp (std::asinh (0.70710678 * std::pow (std::clamp (q, 0.025, 40.0), -kShelfQExp)));
             s.low = type == highShelf ? std::max (kLowest, hz / side) : kLowest;
             s.high = type == lowShelf ? std::min (kHigh, hz * side) : kHigh;
             if (s.high < s.low) s.high = s.low;
             return s;
         }
-        // nombre de zones : leur largeur baisse avec la densité, et quand la bande est dans l'aigu ; 128 au plus
+        // nombre de zones : leur largeur (en octaves) baisse avec la densité, et quand la bande est dans l'aigu ; 128 au plus
         static int zoneCount (int type, const DynSpan& s, double density)
         {
-            double centre = std::sqrt (s.low * s.high);
-            if (type != bell && type != highShelf) centre *= 1.124 - 0.0286 * (std::log (s.high) - 7.254);
-            const double d = std::clamp (density, 0.0, 1.0), width = (d < 0.5 ? 0.0306 - 0.02335 * d : 0.018927 - 0.0227 * (d - 0.5)) * std::log (25370.0 / std::min (centre, 20000.0));
-            return std::clamp ((int) std::round (std::log (s.high / s.low) / width), 1, kMaxZones);
+            const double low = type == bell || type == highShelf ? s.low : 3.03, d = std::clamp (density, 0.0, 1.0);
+            const double x = std::log (std::sqrt (low * s.high) / 20.0) / std::log (1000.0);                  // 0 à 20 Hz, 1 à 20 kHz
+            const double width = 0.310850 - 0.301012 * x - d * (0.233616 - 0.226411 * x);
+            return std::clamp ((int) (std::log2 (std::max (1.0, s.high / low)) / std::max (width, 1.0e-3)), 1, kMaxZones);
         }
 
     private:
@@ -195,26 +201,26 @@ namespace qmix
         float deepest = 0.0f, loudest = -200.0f, shown[kMaxZones] = {};
         double lowEdge = 20.0, highEdge = 20000.0;
         bool primed = false;
-        std::vector<float> win, buf, power, weight, shape, curve, kernel, hist, level;
+        std::vector<float> win, buf, power, shape, curve, kernel, hist, level;
         std::vector<std::vector<float>> input;
         std::vector<int> zoneOf;
-        std::vector<double> mag;
+        std::vector<double> mag, still;
         std::vector<Zone> zones;
         Settings built;
 
-        // forme de la bande : son gain en dB rapporté à la plage, signé pour les tilts
+        // forme de la bande : ce que sa plage ajoute à son gain fixe, rapporté à la plage ; signé pour les tilts
         void bandShape (const Settings& s, double df, float* d, int n)
         {
-            std::fill (mag.begin(), mag.begin() + n, 1.0);
-            const auto des = designAnalog (s.type, s.freq, s.range, s.q, s.slope);
-            multiplyAnalogMag (des, df, mag.data(), n);
+            for (auto* v : { &mag, &still }) std::fill (v->begin(), v->begin() + n, 1.0);
+            multiplyAnalogMag (designAnalog (s.type, s.freq, std::clamp (s.gain + s.range, -30.0, 30.0), s.q, s.slope), df, mag.data(), n);
+            multiplyAnalogMag (designAnalog (s.type, s.freq, s.gain, s.q, s.slope), df, still.data(), n);
             const double inv = std::abs (s.range) > 1.0e-6 ? 20.0 / s.range : 0.0;
-            for (int k = 0; k < n; ++k) d[k] = (float) std::clamp (inv * std::log10 (std::max (1.0e-9, mag[(size_t) k])), -1.0, 1.0);
+            for (int k = 0; k < n; ++k) d[k] = (float) std::clamp (inv * std::log10 (std::max (1.0e-9, mag[(size_t) k] / std::max (1.0e-9, still[(size_t) k]))), -1.0, 1.0);
         }
 
         void build (const Settings& s)
         {
-            const auto span = reachOf (s.type, s.freq, s.q);
+            const auto span = reachOf (s.type, s.freq, s.q, s.slope);
             const int count0 = numZones;
             centre = std::sqrt (span.low * span.high);
             lowEdge = span.low; highEdge = span.high;
@@ -222,9 +228,8 @@ namespace qmix
             numZones = zoneCount (s.type, span, s.density);
             const double zone = width / numZones;
             if (numZones != count0) for (auto& z : zones) z.gain = 0.0;
-            const double bin = fs / M, ref = centre;
-            bandShape (s, bin, weight.data(), M / 2 + 1);
-            for (auto& w : weight) w *= w;
+            const double bin = fs / M, df = fs / N, ref = centre;
+            bandShape (s, df, shape.data(), N / 2 + 1);
             int at = 0;
             constexpr double flat = 0.39, reach = 1.6;                                    // zone lue : plate au centre, bords en cosinus
             for (int z = 0; z < numZones; ++z)
@@ -235,14 +240,13 @@ namespace qmix
                 q.first = std::max (1, (int) (c * std::exp (-h1) / bin)); q.end = std::min (M / 2, (int) (c * std::exp (h1) / bin) + 1);
                 q.at = at; q.tilt = s.tilt ? (float) (3.0 * std::log2 (e / ref)) : 0.0f;
                 q.end = std::min (q.end, q.first + (int) kernel.size() - at - 1);              // jamais atteint : garde-fou
+                const double d = shape[(size_t) std::clamp ((int) std::ceil (e / df), 0, N / 2)];       // poids de la zone : la forme de la bande à sa première raie
                 for (int k = q.first; k <= q.end; ++k)
                 {
                     const double u = std::clamp ((std::abs (std::log (k * bin / c)) - h0) / (h1 - h0), 0.0, 1.0), w = std::cos (0.5 * kPi * u);
-                    kernel[(size_t) at++] = (float) (w * w) * weight[(size_t) k];
+                    kernel[(size_t) at++] = (float) (w * w * d * d);
                 }
             }
-            const double df = fs / N;
-            bandShape (s, df, shape.data(), N / 2 + 1);
             for (int k = 0; k <= N / 2; ++k)
             {
                 const double f = k * df;

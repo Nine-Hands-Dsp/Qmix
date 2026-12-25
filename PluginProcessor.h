@@ -95,11 +95,13 @@ public:
     ChoiceSetting phaseMode;                         // Zero Latency / Analog / Linear Phase
     ChoiceSetting lpQuality;                         // Low / Medium / High / Very High / Maximum
     std::atomic<int> analogFlavour { qmix::flavourClean };   // caractère du mode Analog : Clean / Crisp / Vintage
-    // une bande spectrale demande le moteur Linear Phase : tout le plugin y passe, en résolution Medium
+    // une bande spectrale demande le moteur Linear Phase (résolution Medium) ; hors du mode Linear Phase, elle seule y passe
     bool spectralWanted() const;
+    bool spectralBand (int band) const;
     // résolution du moteur Linear Phase en service, -1 s'il ne sert pas
     int engineQuality() const { return phaseMode.load() == qmix::linearPhase ? lpQuality.load() : spectralWanted() ? (int) qmix::lpMedium : -1; }
     int currentLatency() const;                      // latence annoncée à l'hôte (échantillons)
+    int shortLatency() const;                        // sa part hors du moteur Linear Phase
     // la bande agit-elle vraiment en dynamique dans le mode en cours ? (Linear Phase : jusqu'à High)
     bool dynamicsAvailable() const { const int q = engineQuality(); return q < 0 || qmix::linearDynamics (q); }
 
@@ -191,13 +193,13 @@ private:
     BandDsp dsp[qmix::kNumBands];
     // un bloc : canaux du trajet audio, entrée du plugin (écoutée par les bandes dynamiques), side chain externe (nul si absent)
     struct Io { double* const* x; const double* const* in; const double* const* ext; int extChannels; };
-    void runBands (const Io& io, int n, int mode);
+    void runBands (const Io& io, int n, int mode, bool split);          // split : les bandes spectrales sont dans le moteur Linear Phase
     void designFilter (BandFilter& f, int type, double freq, double gain, double q, double slopeDb, int designMode, int flavour, bool freshStart);
     void updateDetector (int band, int type, double freq, double q, double range);
     void detect (int band, int place, unsigned speakers, const Io& io, int start, int n, double* g);
     // signaux écoutés par une bande, selon son emplacement, ses enceintes et le side chain ; x : canaux, t : place pour Mid / Side
     int gather (int band, int place, unsigned speakers, const Io& io, int start, int n, const double** x, double (*t)[64]) const;
-    std::vector<double> work[qmix::kMaxChannels], trig[qmix::kMaxChannels], ext[qmix::kMaxChannels];   // trajet audio en double précision ; entrée ; side chain
+    std::vector<double> work[qmix::kMaxChannels], trig[qmix::kMaxChannels], ext[qmix::kMaxChannels], late[qmix::kMaxChannels], lateExt[qmix::kMaxChannels];   // trajet audio en double précision ; entrée ; side chain
     qmix::ChannelLayout chans;                             // canaux en service, rangés par paires
     double sScale = 1.0;
     bool fresh = true;
@@ -208,7 +210,7 @@ private:
     qmix::LinearBank* engine = nullptr;                               // utilisé par le fil audio
     std::atomic<qmix::LinearBank*> newEngine { nullptr }, retired[4];  // échange avec le fil d'arrière-plan
     void retireEngine();
-    void runLinear (const Io& io, int n);
+    void runLinear (const Io& io, int n, bool split);
     float hopGain[qmix::kNumBands] = {};                 // action des bandes dynamiques au début du pas en cours
     int activeMode = -1, activeEngine = -1, activeCharacter = 0, fadeIn = 0;
 

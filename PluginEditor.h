@@ -169,6 +169,7 @@ public:
     void showStatus (const juce::String& s);
     void showBandMenu (int band);
     void toggleDynamic (int band, bool currentlyOn);
+    void toggleManual (int band, const char* what);
     juce::String slopeText (int band) const;
     juce::String slopeShort (int band) const;
     static juce::String slopeMenuText (int i);

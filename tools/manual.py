@@ -260,8 +260,8 @@ f.append(P("La petite flèche à droite du panneau ouvre une seconde rangée pou
 f.append(KeepTogether([img(panel_sc, W * 0.82), P("Seconde rangée ouverte. Ici, la bande agit à 6,2 kHz mais écoute de 200 Hz à 1,2 kHz (FREE) : la zone écoutée est teintée à l'écran.", "small")]))
 f += bullets(["<b>ATTACK</b> et <b>RELEASE</b> : 0 % = le plus rapide, 100 % = le plus lent. Sans effet quand THRESHOLD est sur AUTO : l'attaque et le retour sont alors automatiques.",
               "<b>SC INT / SC EXT</b> : la bande écoute l'entrée de QMix (INT) ou une autre piste (EXT).",
-              "<b>BAND / FREE</b> : en BAND, la bande écoute sa propre zone. En FREE, elle écoute entre <b>SC LOW</b> et <b>SC HIGH</b>, n'importe où dans le spectre.",
-              "<b>Casque</b> : fait entendre ce que la bande écoute, à la place du son. À couper ensuite."])
+              "<b>BAND / FREE</b> : en BAND, la bande écoute sa propre zone. En FREE, elle écoute entre <b>SC LOW</b> et <b>SC HIGH</b>, n'importe où dans le spectre. Le seuil passe alors en réglage manuel : sur AUTO, la bande écoute toujours sa propre zone.",
+              "<b>Casque</b> : fait entendre ce que la bande écoute, à la place du son (seuil manuel). À couper ensuite."])
 f.append(P("Side chain externe dans REAPER", "h2"))
 f.append(P("Passez la piste de QMix à <b>4 canaux</b> (bouton Route). Depuis la piste qui doit commander, faites un envoi vers les canaux <b>3/4</b> de la piste de QMix. Dans QMix, mettez la bande sur <b>SC EXT</b>. Exemple : la grosse caisse creuse la basse à 60 Hz. Si rien n'arrive sur 3/4, la bande ne bouge pas."))
 f.append(P("Spectral", "h2"))
@@ -270,7 +270,7 @@ f.append(KeepTogether([img(curve_spec, W * 0.72), P("Bande 5 en Spectral sur une
 f += bullets(["<b>DENSITY</b> : finesse des zones. 0 % : zones larges, action douce. 100 % : zones très fines, action très ciblée.",
               "<b>TILT</b> (en marche par défaut) : compense la pente naturelle de la musique (3 dB par octave), pour que l'aigu soit traité comme le grave.",
               "<b>THRESHOLD</b> sur AUTO : le seuil suit la zone la plus forte. FREE n'agit pas en Spectral : la bande écoute toujours sa propre zone.",
-              "Une bande en Spectral fait passer <b>tout l'égaliseur en phase linéaire</b> (107 ms de latence à 48 kHz, ou celle de la résolution choisie en Linear Phase), quel que soit le mode affiché. À éviter en prise ; sans problème au mixage. En Linear Phase Very High et Maximum, le Spectral ne fonctionne pas."])
+              "Une bande en Spectral passe <b>en phase linéaire</b> ; les autres bandes gardent le mode choisi. Il y a donc une latence (107 ms à 48 kHz, ou celle de la résolution choisie en Linear Phase). À éviter en prise ; sans problème au mixage. En Linear Phase Very High et Maximum, le Spectral ne fonctionne pas."])
 
 # ---------- 9. Analyseur / affichage ----------
 f.append(P("8. Analyseur, échelle et sortie", "h1"))
@@ -288,7 +288,7 @@ f += bullets(["Tous les réglages sont automatisables dans le DAW (Band n Freque
 
 # ---------- 11. Fenêtre ----------
 f.append(P("10. Fenêtre et ligne d'état", "h1"))
-wt = Table([[[P("La fenêtre s'ouvre à la taille par défaut (<b>60 %</b> au départ) et ne peut pas être réduite en dessous de 60 %. Clic droit &gt; <b>Plugin Size</b> : 60 %, 75 % ou 100 % ; le coin en bas à droite agrandit jusqu'à 150 % en gardant les proportions. Cette taille est enregistrée avec le projet. <b>Plugin Size</b> &gt; <b>Default Size</b> : taille de départ des fenêtres, pour ce plugin (<b>This Plugin</b>) ou pour tous les plugins de la marque (<b>All My Plugins</b>) ; le dernier choix gagne. Clic droit &gt; <b>Glow Intensity</b> : 25, 50, 75 ou 100 % pour l'intensité des halos (courbe, points, potards, Power)."),
+wt = Table([[[P("La fenêtre s'ouvre à la taille par défaut (<b>60 %</b> au départ) et ne peut pas être réduite en dessous de 60 %. Clic droit &gt; <b>Plugin Size</b> : 60 %, 75 % ou 100 % ; le coin en bas à droite agrandit jusqu'à 150 % en gardant les proportions. Cette taille reste tant que la session est ouverte ; à la réouverture du projet, la fenêtre reprend sa taille par défaut. <b>Plugin Size</b> &gt; <b>Default Size</b> : taille de départ des fenêtres, pour ce plugin (<b>This Plugin</b>) ou pour tous les plugins de la marque (<b>All My Plugins</b>) ; le dernier choix gagne. Clic droit &gt; <b>Glow Intensity</b> : 25, 50, 75 ou 100 % pour l'intensité des halos (courbe, points, potards, Power)."),
               P("La <b>barre de presets</b> et la <b>ligne d'état</b> partagent la même pastille. Dès qu'un réglage bouge (souris, molette, automation, MIDI), la ligne d'état prend sa place avec les valeurs de la bande en direct ; elle s'efface 2,5 s après le dernier mouvement. Un clic sur la pastille fait revenir la barre de presets tout de suite. Chaque potard affiche aussi sa valeur dans une pastille au bout de son anneau lumineux : elle apparaît dès qu'on clique sur le potard ou qu'il tourne (souris, molette, automation, MIDI), puis s'efface en fondu 2,5 s après.")],
              [img(bars, 66 * mm), P("Au repos (barre de presets) et pendant un réglage (ligne d'état).", "small")]]], colWidths=[W - 70 * mm, 70 * mm])
 wt.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (0, 0), 0)]))
@@ -327,7 +327,7 @@ f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
     ["Latence", "0 en Zero Latency et Analog ; 320 échantillons en Natural Phase (6,7 ms à 48 kHz) ; en Linear Phase, à 48 kHz : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High), 1,39 s (Maximum)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],
     ["Character", "Clean, Subtle ou Warm, dans tous les modes ; suréchantillonnage 2x, 3 échantillons de latence (26 en Linear Phase)"],
-    ["Spectral", "jusqu'à 128 zones par bande, Density et Tilt réglables ; passe tout l'égaliseur en phase linéaire (Low, Medium ou High)"],
+    ["Spectral", "jusqu'à 128 zones par bande, Density et Tilt réglables ; la bande passe en phase linéaire (Low, Medium ou High)"],
     ["Side chain", "interne ou externe, zone écoutée libre de 10 Hz à 20 kHz, écoute au casque"],
     ["Dynamique", "écoute l'entrée du plugin, filtrée sur la bande ; 1 dB par dB au-dessus du seuil ; seuil AUTO ou −90 à 0 dB, plage ±30 dB, attaque et retour automatiques ou réglables ; phase linéaire en Low, Medium et High"],
     ["Moteur", "filtres à variables d'état, tout le trajet audio en double précision ; coefficients interpolés échantillon par échantillon quand un réglage bouge (pas de bruit de zipper, même en automation rapide) ; contournement par le DAW compensé en latence"],
