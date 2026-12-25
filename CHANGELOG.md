@@ -1,5 +1,15 @@
 # QMix - historique des modifications
 
+## 1.5.3 (25 déc. 2026)
+- Barre de presets : les flèches ◀ ▶ restent toujours affichées, même pendant un réglage, et un clic agit aussi à ce moment-là.
+- Le menu des presets s'ouvre centré sur la barre.
+- L'écran des presets n'est plus jamais vide.
+- Taille par défaut de la fenêtre : elle est gardée dans tous les cas (projet rouvert, chaîne ou preset rappelé), et les fenêtres déjà ouvertes la suivent.
+- Un preset chargé affiche tout de suite son nom, même s'il ne change qu'une ou deux bandes.
+- « * » après le nom du preset aussi quand un réglage change par automation ou en MIDI.
+- Potards toujours nets en rotation (plus de flou).
+- Menus communs avec une majuscule à chaque mot.
+
 ## 1.5.2 (25 déc. 2026)
 - Fréquences affichées dans le DAW sans chiffres inutiles sous 1 kHz (« 547.7 Hz » au lieu de « 547.7225 Hz »).
 - Q affiché dans le DAW avec trois chiffres après la virgule (« 0.398 » au lieu de « 0.3976354 »).

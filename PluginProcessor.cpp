@@ -955,6 +955,7 @@ void QmixProcessor::loadFactoryPreset (int index)
     currentPreset = index;
     presetName = fp.name;
     presetDirty = false;
+    ++presetSerial;
 }
 
 ValueTree QmixProcessor::savePresetTree() const
@@ -983,6 +984,7 @@ void QmixProcessor::loadPresetTree (const ValueTree& tIn, const String& name)
     presetName = name;
     currentPreset = -1;
     presetDirty = false;
+    ++presetSerial;
 }
 
 //==============================================================================
@@ -1067,7 +1069,7 @@ void QmixProcessor::migrateOldPreset (ValueTree& t, int fmt)
 void QmixProcessor::getStateInformation (MemoryBlock& dest)
 {
     auto state = apvts.copyState();
-    state.setProperty ("uiSize", uiSizeIdx.load(), nullptr);
+    state.removeProperty ("uiSize", nullptr);
     state.setProperty ("analyzer", analyzerMode.load(), nullptr);
     state.setProperty ("range", rangeIdx.load(), nullptr);
     state.setProperty ("glow", glowIdx.load(), nullptr);
@@ -1095,8 +1097,6 @@ void QmixProcessor::setStateInformation (const void* data, int size)
         if (! t.isValid()) return;
         if ((int) t.getProperty ("qfmt", 1) < 5) migrateOldState (t, (int) t.getProperty ("qfmt", 1));
         apvts.replaceState (t);
-        uiSizeIdx    = (int) t.getProperty ("uiSize", -1);
-        uiSizeIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
         analyzerMode = (int) t.getProperty ("analyzer", 1);
         rangeIdx     = (int) t.getProperty ("range", 1);
         glowIdx      = (int) t.getProperty ("glow", 2);
@@ -1106,6 +1106,7 @@ void QmixProcessor::setStateInformation (const void* data, int size)
         currentPreset = (int) t.getProperty ("preset", 0);
         presetName   = t.getProperty ("presetName", "Flat").toString();
         presetDirty  = (bool) t.getProperty ("presetDirty", false);
+        ++presetSerial;
         for (auto& x : ccMap) x = -1;
         for (auto& e : StringArray::fromTokens (t.getProperty ("midiMap").toString(), ";", ""))
         {

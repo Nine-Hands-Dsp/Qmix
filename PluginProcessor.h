@@ -109,6 +109,7 @@ public:
     std::atomic<int> glowIdx { 2 };         // 25 / 50 / 75 / 100 %
     std::atomic<int> currentPreset { 0 };
     std::atomic<bool> presetDirty { false };
+    std::atomic<int> presetSerial { 0 };     // +1 à chaque preset ou projet chargé : son nom tout de suite, ni ligne d'état ni étoile
     juce::String presetName { "Flat" };
 
     //------------------------------------------------------------------ presets

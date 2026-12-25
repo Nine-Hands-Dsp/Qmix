@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "NineHandsDefaultSize.h"
 #include "NineHandsStatusText.h"
 #include "BinaryData.h"
 
@@ -130,13 +129,7 @@ void Knob::tick()
 {
     if (std::abs (norm - lastNorm) > 1.0e-6f) { if (lastNorm >= 0.0f) touchPill(); lastNorm = norm; }
     shownAngle = angleOf (norm);
-    const float step = MathConstants<float>::twoPi / 40.0f;
-    const float t = std::abs (shownAngle - prevAngle) / step;
-    if (std::abs (shownAngle - prevAngle) > 1.0e-5f) blurDir = shownAngle > prevAngle ? -1.0f : 1.0f;
-    prevAngle = shownAngle;
-    const float lvl = jlimit (0.0f, 1.6f, (t - 0.15f) / 0.6f);
-    const float nb = lvl > blur ? lvl : blur * 0.6f;
-    if (std::abs (nb - blur) > 0.002f) { blur = nb < 0.01f ? 0.0f : nb; repaint(); }
+    if (std::abs (shownAngle - prevAngle) > 1.0e-5f) { prevAngle = shownAngle; repaint(); }       // toujours net : aucun flou de mouvement
     // face d'alu anodisé précalculée à la résolution physique de l'écran (jamais dans paint)
     const int px = jmax (8, (int) std::ceil (2.0f * nhrack::faceRadius (ringRadius()) * Component::getApproximateScaleFactorForComponent (this)));
     if (px != facePx) { facePx = px; face = nhrack::makeAnodisedFace (px); repaint(); }
@@ -149,7 +142,7 @@ void Knob::paint (Graphics& g)
     nhrack::Look k;
     k.c = centre(); k.ring = ringRadius(); k.angle = shownAngle;
     k.a0 = angleOf (0.0f); k.a1 = angleOf (1.0f); k.from = bipolar ? 0.0f : k.a0;
-    k.s = s; k.glow = ed.glow(); k.alpha = en ? 1.0f : 0.35f; k.blur = blur; k.blurDir = blurDir;
+    k.s = s; k.glow = ed.glow(); k.alpha = en ? 1.0f : 0.35f;
     k.colour = colour; k.face = &face;
     nhrack::paintKnob (g, k);
     // nom sous le potard (la valeur est dans la pastille au bout de l'anneau)
@@ -890,21 +883,28 @@ QmixEditor::QmixEditor (QmixProcessor& p)
     setScaleIndex (nhsize::openIndex ("QMix", proc.uiSizeIdx.load(), 3));   // taille de l'instance, sinon taille par défaut choisie
 
     for (int b = 0; b < qmix::kNumBands; ++b) lastVals[(size_t) b] = proc.bandValues (b);
-    lastOut = proc.outParam->load(); lastScale = proc.scaleParam->load(); lastPower = proc.powerParam->load() > 0.5f;
+    lastOut = proc.outParam->load(); lastScale = proc.scaleParam->load(); lastColor = proc.colorParam->load(); lastPower = proc.powerParam->load() > 0.5f;
+    lastPresetSerial = proc.presetSerial.load();
     powerGlow = lastPower ? 1.0f : 0.0f;
     lastMidiAct = proc.midiActivity.load();
     display.rebuildCurves();
     startTimerHz (30);
 }
 
-QmixEditor::~QmixEditor() { stopTimer(); hostLock.detach(); }
+QmixEditor::~QmixEditor() { PopupMenu::dismissAllActiveMenus(); stopTimer(); hostLock.detach(); }
 
 Font QmixEditor::font (int w, float h) const { return fnt (w == 0 ? fonts.reg : w == 1 ? fonts.med : fonts.bold, h); }
 
-void QmixEditor::setScaleIndex (int idx)
+int QmixEditor::scaleWidth (int idx)
 {
     static const int ws[3] = { kW, 1200, 1600 };
-    setSize (ws[jlimit (0, 2, idx)], ws[jlimit (0, 2, idx)] * kH / kW);
+    return ws[jlimit (0, 2, idx)];
+}
+
+void QmixEditor::setScaleIndex (int idx)
+{
+    const int w = scaleWidth (idx);
+    setSize (w, w * kH / kW);
 }
 
 void QmixEditor::resized()
@@ -962,29 +962,28 @@ void QmixEditor::paint (Graphics& g)
         g.fillRoundedRectangle (p, p.getHeight() * 0.5f);
         g.setColour (theme().pillBorder);
         g.drawRoundedRectangle (p.reduced (0.5f), p.getHeight() * 0.5f, 1.0f);
-        const float a = 1.0f - statusAlpha;
         g.setFont (font (1, 12.6f * s));
-        if (a > 0.01f)
+        for (int side = 0; side < 2; ++side)
         {
-            g.setColour (cText.withAlpha (a));
+            const auto r = side == 0 ? pillPrev() : pillNext();
+            const bool hl = hoverZone == (side == 0 ? 1 : 2);
+            Path t;
+            const float cx = r.getCentreX() + (side == 0 ? 2.0f : -2.0f) * s, cy = r.getCentreY(), h = 5.5f * 0.548f * s * 1.75f;
+            if (side == 0) t.addTriangle (cx + h * 0.6f, cy - h, cx + h * 0.6f, cy + h, cx - h * 0.8f, cy);
+            else           t.addTriangle (cx - h * 0.6f, cy - h, cx - h * 0.6f, cy + h, cx + h * 0.8f, cy);
+            g.setColour (hl ? Colours::white : cText.withAlpha (0.6f));
+            g.fillPath (t);
+        }
+        if (statusAlpha > 0.0f)                                // la ligne d'état remplace le nom entre les flèches, toujours affichées
+        {
+            g.setColour (cAccent);
+            nhstatus::draw (g, status, p.reduced (p.getHeight() * 0.95f, 0), Justification::centred);   // chiffres à chasse fixe
+        }
+        else
+        {
+            g.setColour (cText);
             const String name = proc.presetName + (proc.presetDirty.load() ? " *" : "");
             g.drawFittedText (name, p.reduced (p.getHeight() * 0.95f, 0).toNearestInt(), Justification::centred, 1, 0.8f);
-            for (int side = 0; side < 2; ++side)
-            {
-                const auto r = side == 0 ? pillPrev() : pillNext();
-                const bool hl = hoverZone == (side == 0 ? 1 : 2);
-                Path t;
-                const float cx = r.getCentreX() + (side == 0 ? 2.0f : -2.0f) * s, cy = r.getCentreY(), h = 5.5f * 0.548f * s * 1.75f;
-                if (side == 0) t.addTriangle (cx + h * 0.6f, cy - h, cx + h * 0.6f, cy + h, cx - h * 0.8f, cy);
-                else           t.addTriangle (cx - h * 0.6f, cy - h, cx - h * 0.6f, cy + h, cx + h * 0.8f, cy);
-                g.setColour ((hl ? Colours::white : cText.withAlpha (0.6f)).withMultipliedAlpha (a));
-                g.fillPath (t);
-            }
-        }
-        if (statusAlpha > 0.01f)
-        {
-            g.setColour (cAccent.withAlpha (statusAlpha));
-            nhstatus::draw (g, status, p.reduced (p.getHeight() * 0.5f, 0), Justification::centred);   // chiffres à chasse fixe
         }
     }
 
@@ -1059,7 +1058,7 @@ void QmixEditor::mouseDown (const MouseEvent& e)
     }
     if (pill().contains (p))
     {
-        if (statusAlpha > 0.05f) { statusTime = -10.0; return; }       // la ligne d'état s'efface, la barre revient
+        statusTime = -10.0;                                    // la ligne d'état ne bloque pas les clics
         if (pillPrev().contains (p)) prevNextPreset (-1);
         else if (pillNext().contains (p)) prevNextPreset (1);
         else
@@ -1070,10 +1069,11 @@ void QmixEditor::mouseDown (const MouseEvent& e)
             for (int i = 0; i < (int) fp.size(); ++i)
                 m.addItem (i + 1, fp[(size_t) i].name, true, proc.currentPreset.load() == i && ! proc.presetDirty.load());
             m.addSeparator();
-            m.addItem (900, "Save preset...");
-            m.addItem (901, "Load preset...");
-            m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (pill().toNearestInt())), [this] (int r)
+            m.addItem (900, "Save Preset...");
+            m.addItem (901, "Load Preset...");
+            m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (pill().toNearestInt())), [this, alive = Component::SafePointer<Component> (this)] (int r)
             {
+                if (alive == nullptr) return;
                 if (r >= 1 && r < 900) { proc.loadFactoryPreset (r - 1); selectBand (-1); }
                 else if (r == 900) savePreset();
                 else if (r == 901) loadPreset();
@@ -1124,7 +1124,7 @@ void QmixEditor::savePreset()
     {
         auto f = fc.getResult();
         if (f == File()) return;
-        f = f.withFileExtension ("qmix");
+        f = NineHandsSettings::withExtension (f, "qmix");
         if (auto xml = proc.savePresetTree().createXml()) xml->writeTo (f);
         proc.presetName = f.getFileNameWithoutExtension();
         proc.presetDirty = false; proc.currentPreset = -1;
@@ -1205,7 +1205,7 @@ void QmixEditor::showTypeMenu (int band)
     PopupMenu m; m.setLookAndFeel (&menuLnf);
     QmixMenu::addHeader (m, fonts, QmixMenu::icoShape, bandColour (band), "Band " + String (band + 1), "Shape");
     for (int t = 0; t < qmix::numTypes; ++t) m.addItem (t + 1, qmix::typeName (t), true, v.type == t);
-    m.showMenuAsync (menuAt(), [this, band] (int r) { if (r > 0) proc.setBandParam (band, "type", (float) (r - 1)); });
+    m.showMenuAsync (menuAt(), [this, band, alive = Component::SafePointer<Component> (this)] (int r) { if (alive == nullptr) return; if (r > 0) proc.setBandParam (band, "type", (float) (r - 1)); });
 }
 
 void QmixEditor::showSlopeMenu (int band)
@@ -1214,26 +1214,27 @@ void QmixEditor::showSlopeMenu (int band)
     PopupMenu m; m.setLookAndFeel (&menuLnf);
     QmixMenu::addHeader (m, fonts, QmixMenu::icoSlope, bandColour (band), "Band " + String (band + 1), "Slope");
     for (int i = 0; i < qmix::kNumSlopes; ++i) m.addItem (i + 1, slopeMenuText (i), true, std::abs (v.slope - qmix::slopeMenuDb (i)) < 0.05);
-    m.showMenuAsync (menuAt(), [this, band] (int r) { if (r > 0) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 1))); });
+    m.showMenuAsync (menuAt(), [this, band, alive = Component::SafePointer<Component> (this)] (int r) { if (alive == nullptr) return; if (r > 0) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 1))); });
 }
 
 void QmixEditor::showPlaceMenu (int band)
 {
     const auto v = proc.bandValues (band);
     PopupMenu m; m.setLookAndFeel (&menuLnf);
-    QmixMenu::addHeader (m, fonts, QmixMenu::icoStereo, bandColour (band), "Band " + String (band + 1), "Stereo placement");
+    QmixMenu::addHeader (m, fonts, QmixMenu::icoStereo, bandColour (band), "Band " + String (band + 1), "Stereo Placement");
     for (int i = 0; i < qmix::numPlacements; ++i) m.addItem (i + 1, qmix::placementName (i), true, v.place == i);
-    m.showMenuAsync (menuAt(), [this, band] (int r) { if (r > 0) proc.setBandParam (band, "place", (float) (r - 1)); });
+    m.showMenuAsync (menuAt(), [this, band, alive = Component::SafePointer<Component> (this)] (int r) { if (alive == nullptr) return; if (r > 0) proc.setBandParam (band, "place", (float) (r - 1)); });
 }
 
 void QmixEditor::showFlavourMenu()
 {
     PopupMenu m; m.setLookAndFeel (&menuLnf);
-    QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Analog", "Console character");
+    QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Analog", "Console Character");
     static const char* sub[qmix::numFlavours] = { "Clean (constant Q)", "Crisp", "Vintage" };
     for (int i = 0; i < qmix::numFlavours; ++i) m.addItem (1 + i, sub[i], true, proc.analogFlavour.load() == i);
-    m.showMenuAsync (menuAt(), [this] (int r)
+    m.showMenuAsync (menuAt(), [this, alive = Component::SafePointer<Component> (this)] (int r)
     {
+        if (alive == nullptr) return;
         if (r <= 0) return;
         proc.analogFlavour = r - 1; proc.phaseMode = qmix::analog;
         showStatus ("ANALOG  " + String (qmix::flavourName (r - 1)).toUpperCase());
@@ -1244,12 +1245,13 @@ void QmixEditor::showFlavourMenu()
 void QmixEditor::showQualityMenu()
 {
     PopupMenu m; m.setLookAndFeel (&menuLnf);
-    QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Linear Phase", "Quality / latency");
+    QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Linear Phase", "Quality / Latency");
     const double fs = jmax (1.0, proc.currentRate.load());
     for (int i = 0; i < qmix::numLinearQualities; ++i)
-        m.addItem (1 + i, String (qmix::linearQualityName (i)) + "  (" + (i < 3 ? String (1000.0 * qmix::linearLatency (i, fs) / fs, 1) : String (roundToInt (1000.0 * qmix::linearLatency (i, fs) / fs))) + " ms" + (qmix::linearDynamics (i) ? ")" : ", no dynamics)"), true, proc.lpQuality.load() == i);
-    m.showMenuAsync (menuAt(), [this] (int r)
+        m.addItem (1 + i, String (qmix::linearQualityName (i)) + "  (" + (i < 3 ? String (1000.0 * qmix::linearLatency (i, fs) / fs, 1) : String (roundToInt (1000.0 * qmix::linearLatency (i, fs) / fs))) + " ms" + (qmix::linearDynamics (i) ? ")" : ", No Dynamics)"), true, proc.lpQuality.load() == i);
+    m.showMenuAsync (menuAt(), [this, alive = Component::SafePointer<Component> (this)] (int r)
     {
+        if (alive == nullptr) return;
         if (r > 0) { proc.lpQuality = r - 1; proc.phaseMode = qmix::linearPhase; display.rebuildCurves(); repaint(); }
     });
 }
@@ -1279,16 +1281,17 @@ void QmixEditor::showBandMenu (int band)
     }
     m.addSubMenu ("Shape", types);
     m.addSubMenu ("Slope", slopes, qmix::hasSlope (v.type));
-    m.addSubMenu ("Stereo placement", places, getAudioProcessor()->getTotalNumOutputChannels() > 1);
+    m.addSubMenu ("Stereo Placement", places, getAudioProcessor()->getTotalNumOutputChannels() > 1);
     m.addItem (500, "Enabled", true, v.on);
     m.addItem (502, "Dynamic", qmix::canBeDynamic (v.type), qmix::dynActive (v.dyn, v.type, v.range));
     m.addSubMenu ("Dynamics", dynm, qmix::dynActive (v.dyn, v.type, v.range));
     m.addSeparator();
     m.addSubMenu ("MIDI", midi);
     m.addSeparator();
-    m.addItem (501, "Delete band");
-    m.showMenuAsync (menuAt(), [this, band, v, ids] (int r)
+    m.addItem (501, "Delete Band");
+    m.showMenuAsync (menuAt(), [this, band, v, ids, alive = Component::SafePointer<Component> (this)] (int r)
     {
+        if (alive == nullptr) return;
         if (r >= 100 && r < 200) proc.setBandParam (band, "type", (float) (r - 100));
         else if (r >= 200 && r < 300) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 200)));
         else if (r == 600)
@@ -1319,9 +1322,10 @@ void QmixEditor::showParamMidiMenu (RangedAudioParameter* p, const String& title
     QmixMenu::addHeader (m, fonts, QmixMenu::icoMidi, cAccent, title, cc >= 0 ? "MIDI CC " + String (cc) : String ("No MIDI CC"));
     m.addItem (1, "MIDI Learn", true, proc.learnParam.load() == pi);
     if (cc >= 0) m.addItem (2, "Clear MIDI");
-    if (proc.learnParam.load() >= 0) m.addItem (3, "Cancel MIDI learn");
-    m.showMenuAsync (menuAt(), [this, pi] (int r)
+    if (proc.learnParam.load() >= 0) m.addItem (3, "Cancel MIDI Learn");
+    m.showMenuAsync (menuAt(), [this, pi, alive = Component::SafePointer<Component> (this)] (int r)
     {
+        if (alive == nullptr) return;
         if (r == 1) proc.learnParam = pi;
         else if (r == 2) proc.clearMidiFor (pi);
         else if (r == 3) proc.learnParam = -1;
@@ -1336,44 +1340,45 @@ void QmixEditor::showMainMenu()
     const auto& fp = QmixProcessor::factoryPresets();
     for (int i = 0; i < (int) fp.size(); ++i) pres.addItem (1 + i, fp[(size_t) i].name, true, proc.currentPreset.load() == i && ! proc.presetDirty.load());
     pres.addSeparator();
-    pres.addItem (90, "Save preset...");
-    pres.addItem (91, "Load preset...");
+    pres.addItem (90, "Save Preset...");
+    pres.addItem (91, "Load Preset...");
     static const char* an3[3] = { "Off", "Post EQ", "Pre + Post EQ" };
     for (int i = 0; i < 3; ++i) an.addItem (100 + i, an3[i], true, proc.analyzerMode.load() == i);
     static const char* rg4[4] = { "6 dB", "12 dB", "24 dB", "30 dB" };
     for (int i = 0; i < 4; ++i) rg.addItem (110 + i, String::charToString (0xB1) + " " + rg4[i], true, proc.rangeIdx.load() == i);
     midi.addItem (120, "Right-click a knob to learn", false, false);
-    if (proc.learnParam.load() >= 0) midi.addItem (121, "Cancel MIDI learn");
-    midi.addItem (122, "Clear all MIDI");
+    if (proc.learnParam.load() >= 0) midi.addItem (121, "Cancel MIDI Learn");
+    midi.addItem (122, "Clear All MIDI");
     static const char* sz[3] = { "60 %", "75 %", "100 %" };
     const int defSz = nhsize::defaultIndex ("QMix", 3);
     const int cur = nhsize::openIndex ("QMix", proc.uiSizeIdx.load(), 3);
     PopupMenu defSizes;
     for (int i = 0; i < 3; ++i)
     {
-        size.addItem (130 + i, String (sz[i]) + (i == defSz ? "  (default)" : ""), true, cur == i);
+        size.addItem (130 + i, String (sz[i]) + (i == defSz ? "  (Default)" : ""), true, cur == i);
         defSizes.addItem (nhsize::idDefault + i, sz[i], true, i == defSz);
     }
     size.addSeparator();
-    size.addSubMenu ("Default size", defSizes);     // taille des nouvelles fenêtres, commune à toutes les instances
+    size.addSubMenu ("Default Size", defSizes);     // taille des nouvelles fenêtres, commune à toutes les instances
     for (int i = 0; i < 4; ++i) gl.addItem (140 + i, String ((i + 1) * 25) + " %", true, proc.glowIdx.load() == i);
     PopupMenu modes, qual;
     for (int i = 0; i < qmix::numModes; ++i) modes.addItem (150 + i, qmix::modeName (i), true, proc.phaseMode.load() == i);
-    for (int i = 0; i < qmix::numLinearQualities; ++i) qual.addItem (160 + i, String (qmix::linearQualityName (i)) + (qmix::linearDynamics (i) ? "" : "  (no dynamics)"), true, proc.lpQuality.load() == i);
+    for (int i = 0; i < qmix::numLinearQualities; ++i) qual.addItem (160 + i, String (qmix::linearQualityName (i)) + (qmix::linearDynamics (i) ? "" : "  (No Dynamics)"), true, proc.lpQuality.load() == i);
     m.addSubMenu ("Presets", pres);
-    m.addSubMenu ("Processing mode", modes);
+    m.addSubMenu ("Processing Mode", modes);
     PopupMenu flav;
     for (int i = 0; i < qmix::numFlavours; ++i) flav.addItem (170 + i, qmix::flavourName (i), true, proc.analogFlavour.load() == i);
-    m.addSubMenu ("Analog character", flav);
-    m.addSubMenu ("Linear phase quality", qual);
+    m.addSubMenu ("Analog Character", flav);
+    m.addSubMenu ("Linear Phase Quality", qual);
     m.addSubMenu ("Analyzer", an);
-    m.addSubMenu ("Display range", rg);
+    m.addSubMenu ("Display Range", rg);
     m.addSeparator();
     m.addSubMenu ("MIDI", midi);
-    m.addSubMenu ("Plugin size", size);
-    m.addSubMenu ("Glow intensity", gl);
-    m.showMenuAsync (menuAt(), [this] (int r)
+    m.addSubMenu ("Plugin Size", size);
+    m.addSubMenu ("Glow Intensity", gl);
+    m.showMenuAsync (menuAt(), [this, alive = Component::SafePointer<Component> (this)] (int r)
     {
+        if (alive == nullptr) return;
         if (r >= 1 && r < 90) { proc.loadFactoryPreset (r - 1); selectBand (-1); }
         else if (r == 90) savePreset();
         else if (r == 91) loadPreset();
@@ -1439,6 +1444,7 @@ void QmixEditor::timerCallback()
 {
     const double t = nowS();
     if ((void*) getPeer() != lastPeer || t - lastRendererCheck > 1.0) { useSoftwareRenderer(); trackHostWindow(); }
+    sizeKeeper.tick (*this, getWidth(), [this] { return scaleWidth (nhsize::openIndex ("QMix", proc.uiSizeIdx.load(), 3)); }, [this] (int) { setScaleIndex (nhsize::openIndex ("QMix", proc.uiSizeIdx.load(), 3)); });
     if (pendingSince > 0.0 && t - pendingSince > 1.5 && isShowing())                 // chien de garde
     {
         lastPeer = nullptr; useSoftwareRenderer(); repaint(); pendingSince = 0.0;
@@ -1447,6 +1453,9 @@ void QmixEditor::timerCallback()
     // changements de réglages (souris, automation, MIDI) -> courbes + ligne d'état
     bool changed = false;
     int nhChanged = 0, nhLast = -1;      // plus de 2 bandes qui bougent dans la même image = changement de preset : pas de ligne d'état
+    const int serial = proc.presetSerial.load(); const bool presetLoaded = serial != lastPresetSerial; lastPresetSerial = serial;
+    const bool nhDirty0 = proc.presetDirty.load();
+    const bool nhOther = std::abs (proc.outParam->load() - lastOut) > 0.005f || std::abs (proc.scaleParam->load() - lastScale) > 0.05f || std::abs (proc.colorParam->load() - lastColor) > 0.05f;
     for (int b = 0; b < qmix::kNumBands; ++b)
     {
         const auto v = proc.bandValues (b);
@@ -1474,6 +1483,8 @@ void QmixEditor::timerCallback()
     if (std::abs (scl - lastScale) > 0.05f) { lastScale = scl; changed = true; showStatus ("GAIN SCALE  " + String ((int) std::round (scl)) + " %"); }
     const bool pw = proc.powerParam->load() > 0.5f;
     if (pw != lastPower) { lastPower = pw; changed = true; showStatus (pw ? "QMIX ON" : "QMIX BYPASSED"); }
+    if (presetLoaded) { proc.presetDirty = nhDirty0; statusTime = -10.0; }                  // preset ou projet chargé : son nom tout de suite
+    else if (nhChanged > 0 || nhOther) proc.presetDirty = true;                             // réglage touché (souris, automation, MIDI) : étoile
     if (proc.glowIdx.load() != lastGlow || proc.analyzerMode.load() != lastAnalyzer || proc.rangeIdx.load() != lastRange)
     {
         lastGlow = proc.glowIdx.load(); lastAnalyzer = proc.analyzerMode.load(); lastRange = proc.rangeIdx.load();
@@ -1502,8 +1513,7 @@ void QmixEditor::timerCallback()
     }
 
     // fondus : ligne d'état et interrupteur
-    const float target = (t - statusTime < 2.5) ? 1.0f : 0.0f;
-    const float na = target > statusAlpha ? jmin (target, statusAlpha + 0.28f) : jmax (target, statusAlpha - 0.11f);   // immobile une fois arrivé (sinon 100 / 89 % à chaque image = scintillement)
+    const float na = t - statusTime < 2.5 && status.isNotEmpty() ? 1.0f : 0.0f;       // ligne d'état sans fondu ; ensuite le nom revient, jamais d'écran vide
     if (std::abs (na - statusAlpha) > 0.001f || (na > 0.0f && status != lastStatusDrawn)) { statusAlpha = na; lastStatusDrawn = status; askRepaint (pill().expanded (4).toNearestInt()); }
     const float pg = pw ? jmin (1.0f, powerGlow + 0.45f) : jmax (0.0f, powerGlow - 0.28f);
     if (std::abs (pg - powerGlow) > 0.001f) { powerGlow = pg; askRepaint (powerRect().expanded (powerRect().getWidth()).toNearestInt()); }

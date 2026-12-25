@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "QmixMenu.h"
 #include "WindowMinSize.h"
+#include "NineHandsDefaultSize.h"
 #include "NhRackKnob.h"
 
 class QmixEditor;
@@ -31,7 +32,7 @@ namespace QmixUi
     int numThemes();
 
     //------------------------------------------------------------------ potard vectoriel (lumière en haut à gauche, 45°)
-    // couronne crantée, chapeau, marqueur et ombre tournent ensemble ; flou de mouvement de la couronne selon la vitesse
+    // couronne crantée, chapeau, marqueur et ombre tournent ensemble, toujours nets
     class Knob : public Component
     {
     public:
@@ -45,7 +46,7 @@ namespace QmixUi
         void mouseUp (const MouseEvent&) override;
         void mouseDoubleClick (const MouseEvent&) override;
         void mouseWheelMove (const MouseEvent&, const MouseWheelDetails&) override;
-        void tick();                              // 30 Hz : flou de mouvement
+        void tick();                              // 30 Hz : angle affiché
         Point<float> centre() const;
         float ringRadius() const;
         String valueText() const;
@@ -64,7 +65,7 @@ namespace QmixUi
     private:
         QmixEditor& ed;
         std::unique_ptr<ParameterAttachment> att;
-        float norm = 0.0f, dragStart = 0.0f, shownAngle = 0.0f, prevAngle = 0.0f, blur = 0.0f, blurDir = 1.0f;
+        float norm = 0.0f, dragStart = 0.0f, shownAngle = 0.0f, prevAngle = 0.0f;
         Image face;               // face d'alu anodisé précalculée (timer)
         int facePx = 0;
         double lastActive = -100.0;   // dernière action (clic, molette, valeur qui bouge)
@@ -188,6 +189,7 @@ private:
     friend int main();                         // outil de captures (tools/render)
     void timerCallback() override;
     void setScaleIndex (int idx);
+    static int scaleWidth (int idx);               // largeur de la fenetre a chaque taille du menu
     void useSoftwareRenderer();
     void trackHostWindow();
     void prevNextPreset (int dir);
@@ -197,6 +199,7 @@ private:
     std::unique_ptr<juce::Drawable> logo;
     juce::ComponentBoundsConstrainer constrainer;
     wiga::WindowMinSize hostLock;
+    nhsize::SizeKeeper sizeKeeper;
     void* lastPeer = nullptr;
     double lastRendererCheck = 0, lastPaint = 0, pendingSince = 0;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -212,6 +215,7 @@ private:
     int hoverZone = 0;
     std::array<QmixProcessor::BandValues, qmix::kNumBands> lastVals;
     float lastOut = 0, lastScale = 0, lastColor = -1;
+    int lastPresetSerial = 0;
     bool lastPower = true;
     float powerGlow = 1.0f;
     int lastAnalyzer = -1, lastRange = -1, lastGlow = -1, lastMode = -1;
