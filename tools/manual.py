@@ -209,11 +209,19 @@ f.append(table([["Console", "Ce qui donne la couleur", "Ce que fait QMix"],
 f.append(P("Interprétation de QMix à partir des descriptions des circuits, pas une mesure de console réelle. Aucune latence ajoutée : l'anti-repliement est fait sans suréchantillonnage (méthode ADAA). Pas de souffle ajouté. Comme toute saturation, la couleur rend la réponse dépendante du niveau : pour une correction strictement linéaire, mettez COLOR à 0 % ou choisissez Clean.", "small"))
 f.append(P("Linear Phase", "h2"))
 f.append(P("L'égaliseur devient un filtre à réponse impulsionnelle finie symétrique, calculé à partir de la réponse analogique exacte de toutes les bandes : <b>aucune rotation de phase</b>, quel que soit le réglage. Utile sur un bus, un mix ou des pistes enregistrées à plusieurs micros, quand on veut corriger sans déplacer les transitoires. Les bandes Mid / Side sont prises en compte exactement (matrice de quatre filtres)."))
-f += bullets(["Il y a une <b>latence</b>, annoncée au DAW qui la compense : <b>Low</b> 2 048 échantillons (42,7 ms à 48 kHz), <b>Medium</b> 4 096 (85,3 ms, par défaut), <b>High</b> 8 192 (170,7 ms). Plus la qualité est haute, plus les coupe-bas raides et les cloches très étroites dans le grave sont précis.",
+f += bullets(["Il y a une <b>latence</b>, annoncée au DAW qui la compense. Cinq résolutions (à 44,1 ou 48 kHz ; aux fréquences plus hautes, les durées restent les mêmes) : plus elle est haute, plus les coupe-bas raides et les cloches très étroites dans le grave sont précis, et plus la latence est longue.",
               "Choix de la qualité : clic droit sur <b>LINEAR</b>, nouveau clic sur LINEAR quand le mode est actif, ou clic droit &gt; <b>Linear phase quality</b>.",
               "Comme tout égaliseur à phase linéaire, un fort creux ou une forte accentuation dans le grave peut produire un léger pré-écho sur les attaques : en cas de doute, comparez avec le mode Analog.",
-              "Les <b>bandes dynamiques</b> restent traitées en mode Analog (phase analogique), juste après le filtre à phase linéaire.",
+              "Les <b>bandes dynamiques</b> sont elles aussi à phase linéaire en Low, Medium et High. En Very High et Maximum, elles restent fixes, à leur GAIN.",
               "Changer de mode fait un court fondu d'entrée (40 ms)."])
+
+f.append(table([["Résolution", "Latence", "À 48 kHz", "Pour quoi faire"],
+                ["Low", "3 072 échantillons", "64 ms", "Corrections dans le médium et l'aigu, la plus courte latence."],
+                ["Medium", "5 120", "107 ms", "Par défaut : le bon choix dans presque tous les cas."],
+                ["High", "9 216", "192 ms", "Cloches étroites et coupe-bas raides sous 60 Hz."],
+                ["Very High", "17 408", "363 ms", "Grave très précis ; sans dynamique."],
+                ["Maximum", "66 560", "1,39 s", "Mastering : même les coupures à 20 Hz sont exactes ; sans dynamique."]],
+               [26 * mm, 36 * mm, 22 * mm, W - 84 * mm]))
 
 # ---------- 7. (capture) ----------
 f.append(KeepTogether([Spacer(1, 2 * mm), img(linear, W * 0.9), P("Mode Linear Phase : la latence s'affiche en bas de la fenêtre.", "small")]))
@@ -221,9 +229,10 @@ f.append(KeepTogether([Spacer(1, 2 * mm), img(linear, W * 0.9), P("Mode Linear P
 # ---------- 8. Dynamique ----------
 f.append(P("7. Bandes dynamiques", "h1"))
 f.append(P("Une cloche, un plateau ou un tilt peut devenir <b>dynamique</b> (puce <b>DYN</b> du panneau, ou clic droit sur le point &gt; Dynamic). La bande écoute alors le signal dans sa propre zone de fréquences et ajoute un gain qui dépend de ce niveau :"))
-f += bullets(["<b>THRESHOLD</b> (−90 à 0 dB, −20 dB par défaut ; tout en haut : <b>AUTO</b>) : seuil de déclenchement, mesuré dans la bande. En AUTO (ou clic droit &gt; Dynamics &gt; Auto threshold), le seuil est fixé à −20,5 dB dans la bande.",
+f += bullets(["<b>THRESHOLD</b> : <b>AUTO</b> par défaut. En AUTO, le seuil suit le niveau de la bande : la dynamique travaille de la même façon sur une prise faible ou forte, et l'attaque comme le retour sont automatiques. Tourner le potard passe en réglage manuel (−90 à 0 dB, niveau de crête mesuré dans la bande ; sous −72 dB, le seuil ne descend plus). <b>Double-clic</b> sur le potard, ou clic droit sur la bande &gt; Dynamics &gt; Auto : retour à AUTO.",
               "<b>RANGE</b> (−30 à +30 dB) : jusqu'où la bande peut aller. Négatif : elle se creuse quand ça dépasse (dé-essage, résonance qui sort, grave qui gonfle). Positif : elle s'accentue quand ça dépasse.",
-              "Au-dessus du seuil, la bande bouge de 1 dB pour 1 dB de dépassement (genou doux de 27 dB), jusqu'à RANGE. Attaque 0,4 ms et retour progressif en deux temps (environ 300 ms pour revenir aux deux tiers) en position Auto (réglages Attack et Release à 50 %) ; clic droit &gt; Dynamics : rapide (quatre fois plus vite) ou lent (quatre fois plus lent).",
+              "Au-dessus du seuil, la bande bouge de 1 dB pour 1 dB de dépassement, jusqu'à RANGE. Le passage est progressif : le genou est d'autant plus large que RANGE est grande. L'attaque prend quelques millisecondes ; le retour est rapide après un son bref, plus long après un son tenu (environ un tiers de seconde pour perdre les deux tiers du gain). En réglage manuel, clic droit &gt; Dynamics propose une attaque et un retour rapides, moyens ou lents ; les réglages Attack et Release (0 à 100 %) sont aussi dans la liste du DAW.",
+              "La bande écoute <b>l'entrée de QMix</b>, jamais le son déjà corrigé par les autres bandes : bouger une bande ne dérègle pas la dynamique des autres. Une cloche écoute autour de sa fréquence, un plateau tout ce qui est de son côté. En stéréo, le canal le plus fort commande les deux ; en Mid, Side, Left ou Right, la bande n'écoute que ce qu'elle traite.",
               "Le <b>GAIN</b> statique de la bande s'ajoute : une cloche à 0 dB avec RANGE −6 dB ne fait rien tant que le signal reste sous le seuil.",
               "À l'écran : la limite de la plage en pointillés, un trait vertical sous le point jusqu'à la limite, et un anneau autour du point qui se remplit avec le gain dynamique en cours. La courbe totale suit le gain en direct."])
 f.append(KeepTogether([Spacer(1, 2 * mm), img(curve_dyn, W * 0.6), P("Bande 5 dynamique à 6,2 kHz : seuil −42 dB, RANGE −7 dB ; elle se creuse ici de 7 dB.", "small")]))
@@ -237,7 +246,7 @@ f += bullets(["<b>ANALYZER</b> : <b>POST</b> montre le signal après l'égaliseu
 
 # ---------- 10. MIDI ----------
 f.append(P("9. MIDI et automation", "h1"))
-f += bullets(["Tous les réglages sont automatisables dans le DAW (Band n Frequency, Band n Gain, Band n Q, Band n Dynamic Range…, Output, Gain Scale, Power).",
+f += bullets(["Tous les réglages sont automatisables dans le DAW (Band n Frequency, Band n Gain, Band n Q, Band n Dynamic Range…, Output, Gain Scale, Power). <b>Processing Mode</b> et <b>Processing Resolution</b> apparaissent aussi dans la liste du DAW, sans automation : ils changent la latence.",
               "<b>MIDI Learn</b> : clic droit sur un potard &gt; <b>MIDI Learn</b>, puis bougez la pédale d'expression ou le bouton MIDI. On peut aussi passer par le menu d'une bande &gt; MIDI (Frequency, Gain, Q, et Threshold / Dynamic range pour une bande dynamique). La ligne d'état affiche MIDI LEARN puis le CC appris. <b>Clear MIDI</b> retire l'assignation ; clic droit &gt; MIDI &gt; <b>Clear all MIDI</b> les retire toutes.",
               "Aucun CC n'est assigné par défaut. Un CC déjà utilisé passe au nouveau réglage. Les assignations sont sauvegardées avec le projet.",
               "La course réelle de la pédale d'expression est apprise : une pédale qui n'envoie que 2 à 116 atteint quand même 0 et 100 %. Les réglages audio sont lissés (pas de saccades)."])
@@ -279,9 +288,9 @@ f.append(KeepTogether([P("13. Caractéristiques techniques", "h1"), table([
     ["Format", "VST3 (Windows 64 bits, macOS universel), mono ou stéréo"],
     ["Bandes", "24 ; fréquence 10 Hz à 30 kHz, gain ±30 dB, Q 0,025 à 40, pente continue 0 à 96 dB/oct et Brickwall"],
     ["Modes", "Zero Latency (bilinéaire), Analog (sections appariées à l'analogique ; caractère Clean, Crisp ou Vintage), Linear Phase (RIF symétrique, fenêtre de Hann)"],
-    ["Latence", "0 en Zero Latency et Analog ; 2 048 / 4 096 / 8 192 échantillons en Linear Phase (Low / Medium / High)"],
+    ["Latence", "0 en Zero Latency et Analog ; en Linear Phase, à 48 kHz : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High), 1,39 s (Maximum)"],
     ["Couleur", "COLOR 0 à 100 % en Analog CRISP (harmonique 2 dominante) et Vintage (grave saturé, harmonique 3) ; anti-repliement ADAA, sans latence"],
-    ["Dynamique", "détecteur passe-bande sur la bande, attaque 0,4 ms, retour en deux étages de 250 et 53 ms, 1 dB par dB au-dessus du seuil, genou 27 dB, seuil −90 à 0 dB ou Auto (−20,5 dB), plage ±30 dB"],
+    ["Dynamique", "écoute l'entrée du plugin, filtrée sur la bande ; 1 dB par dB au-dessus du seuil ; seuil AUTO ou −90 à 0 dB, plage ±30 dB, attaque et retour automatiques ou réglables ; phase linéaire en Low, Medium et High"],
     ["Moteur", "filtres à variables d'état, tout le trajet audio en double précision ; coefficients interpolés échantillon par échantillon quand un réglage bouge (pas de bruit de zipper, même en automation rapide) ; contournement par le DAW compensé en latence"],
     ["Analyseur", "FFT 8 192 points, fenêtre Blackman-Harris, pente 4,5 dB/oct, avant / après"],
     ["MIDI", "MIDI Learn sur tous les potards, aucun CC par défaut"],

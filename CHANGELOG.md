@@ -1,5 +1,20 @@
 # QMix - historique des modifications
 
+## 1.5.0 (25 déc. 2026)
+- Bandes dynamiques : moteur entièrement refait (détection, genou, attaque, retour, gain). Le comportement est maintenant juste sur du bruit et de la musique, plus seulement sur un son tenu.
+- Dynamics Auto : vrai seuil automatique, qui suit le niveau de la bande ; attaque et retour automatiques. C'est le réglage par défaut des nouvelles bandes (avant : un seuil fixe à −20,5 dB).
+- THRESHOLD réglé à la main : la valeur affichée est le niveau de crête réel dans la bande. Tourner le potard quitte AUTO, un double-clic y revient.
+- Les bandes dynamiques écoutent l'entrée du plugin : les autres bandes n'agissent plus sur leur déclenchement.
+- Tilt Shelf et Flat Tilt dynamiques : déclenchement autour de leur fréquence.
+- GAIN + RANGE : gain total limité à ±30 dB.
+- Linear Phase : les bandes dynamiques sont elles aussi à phase linéaire (Low, Medium et High).
+- Linear Phase : deux nouvelles résolutions, Very High et Maximum (bandes dynamiques fixes dans ces deux modes).
+- Linear Phase : précision conservée à 88,2 / 96 kHz et au-delà ; plus de blanc au début d'un rendu ; un réglage qui bouge passe en fondu court, sans clic. Latences : 64 ms (Low), 107 ms (Medium), 192 ms (High), 363 ms (Very High) et 1,39 s (Maximum) à 48 kHz.
+- Nouveaux réglages dans la liste du DAW : Processing Mode et Processing Resolution (sans automation, car ils changent la latence).
+- MIDI Learn : fonctionne aussi sur tous les réglages des bandes 23 et 24.
+- Au premier bloc audio, l'égaliseur est tout de suite à ses réglages (avant : montée de quelques millisecondes).
+- Projets et presets des versions précédentes : les bandes dynamiques gardent leur seuil (celles en AUTO passent en manuel à −20,5 dB) ; leur réponse change un peu avec le nouveau moteur.
+
 ## 1.4.1 (25 déc. 2026)
 - Cloches, plateaux, Tilt Shelf, coupes et Band Pass : pentes intermédiaires recalculées, justes à toutes les valeurs et avec tous les Q, de 0 dB/oct à Brickwall (avant : jusqu'à 1,3 dB d'écart sur les cloches raides, plus sur les plateaux résonants à fort gain).
 - Low Cut / High Cut entre 6 et 12 dB/oct : le Q agit enfin sur toute sa course.

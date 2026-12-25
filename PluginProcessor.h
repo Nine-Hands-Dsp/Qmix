@@ -5,6 +5,8 @@
 #include <atomic>
 #include "EqMath.h"
 #include "ConsoleColour.h"
+#include "DynModel.h"
+#include "LinearEngine.h"
 
 //==============================================================================
 //  QMix (NINE HANDS | DSP) : égaliseur paramétrique 24 bandes
@@ -68,12 +70,21 @@ public:
     int  createBand (float freq, float gain, int type);                     // renvoie l'index de la bande, -1 si plus de place
     void deleteBand (int band);
 
-    //------------------------------------------------------------------ mode de traitement (enregistré avec le projet)
-    std::atomic<int> phaseMode { qmix::analog };     // Zero Latency / Analog / Linear Phase
-    std::atomic<int> lpQuality { 1 };                // Low / Medium / High
+    //------------------------------------------------------------------ mode de traitement (paramètres de l'hôte, non automatisables)
+    // se lit et s'écrit comme un entier atomique ; l'écriture passe par le paramètre (thread de messages)
+    struct ChoiceSetting
+    {
+        juce::RangedAudioParameter* param = nullptr;
+        std::atomic<float>* raw = nullptr;
+        int load() const { return (int) std::lround (raw->load()); }
+        void operator= (int v) { param->setValueNotifyingHost (param->convertTo0to1 ((float) v)); }
+    };
+    ChoiceSetting phaseMode;                         // Zero Latency / Analog / Linear Phase
+    ChoiceSetting lpQuality;                         // Low / Medium / High / Very High / Maximum
     std::atomic<int> analogFlavour { qmix::flavourClean };   // caractère du mode Analog : Clean / Crisp / Vintage
-    static int firLength (int quality) { static const int n[3] = { 4096, 8192, 16384 }; return n[juce::jlimit (0, 2, quality)]; }
-    int latencyFor (int mode, int quality) const { return mode == qmix::linearPhase ? firLength (quality) / 2 : 0; }
+    int latencyFor (int mode, int quality) const { return mode == qmix::linearPhase ? qmix::linearLatency (quality, juce::jmax (1.0, currentRate.load())) : 0; }
+    // la bande agit-elle vraiment en dynamique dans le mode en cours ? (Linear Phase : jusqu'à High)
+    bool dynamicsAvailable() const { return phaseMode.load() != qmix::linearPhase || qmix::linearDynamics (lpQuality.load()); }
 
     //------------------------------------------------------------------ bandes dynamiques : gain dynamique actuel (dB), lu par l'interface
     std::atomic<float> dynDb[qmix::kNumBands];
@@ -89,7 +100,7 @@ public:
     };
     Fifo preFifo, postFifo;
     std::atomic<double> currentRate { 48000.0 };
-    std::atomic<bool> firReady { false }, prepared { false };   // phase linéaire : RIF chargés / moteur prêt
+    std::atomic<bool> prepared { false };
 
     //------------------------------------------------------------------ réglages de l'interface (enregistrés avec le projet)
     std::atomic<int> uiSizeIdx { -1 };      // -1 = taille par défaut (60 %)
@@ -111,7 +122,7 @@ public:
     void migrateOldPreset (juce::ValueTree& t, int fmt);
 
     //------------------------------------------------------------------ MIDI Learn (aucun CC par défaut)
-    static constexpr int kMaxParams = 320;
+    static constexpr int kMaxParams = 400;
     std::atomic<int> learnParam { -1 };
     std::atomic<int> ccMap[128];
     std::atomic<int> lastLearnedCc { -1 };
@@ -126,37 +137,53 @@ private:
     std::atomic<bool>  pendingSet[kMaxParams];
     std::atomic<int>   ccMin[128], ccMax[128];
 
-    //------------------------------------------------------------------ moteur IIR (Zero Latency / Analog / bandes dynamiques)
-    struct BandDsp
+    //------------------------------------------------------------------ moteur IIR (Zero Latency / Analog)
+    // un filtre de bande : sections, états, et valeurs de la dernière conception
+    struct BandFilter
     {
         qmix::SectionCoeffs c[qmix::kMaxSections], cPrev[qmix::kMaxSections];
-        int n = 0, sinceSelect = 0;
         qmix::SvfState st[2][qmix::kMaxSections];
-        int lastType = -1, lastSlope = -1, lastMode = -1;
-        double sFreq = 1000, sGain = 0, sQ = 1, amt = 0;   // valeurs lissées
-        double dFreq = -1, dGain = 0, dQ = 0, dAmt = -1, dSlope = -1;   // valeurs de la dernière conception
+        int n = 0, sinceSelect = 0;
+        double dFreq = -1, dGain = 0, dQ = 0, dSlope = -1;
         int kinds[qmix::kMaxSections];                     // Analog : façon d'apparier chaque section (choix réutilisé)
         double kFreq = -1, kGain = 0, kQ = 0;              // valeurs du dernier choix
+        bool ramp = false;
+        void reset() { for (auto& ch : st) for (auto& s : ch) s.reset(); }
+        void restart() { reset(); dFreq = -1; kFreq = -1; n = 0; }
+    };
+    struct BandDsp
+    {
+        BandFilter base, full;                             // bande à son gain ; bande dynamique au bout de sa plage (GAIN + RANGE)
+        int lastType = -1, lastSlope = -1, lastMode = -1;
+        double sFreq = 1000, sGain = 0, sQ = 1, sRange = 0, amt = 0;   // valeurs lissées
         bool primed = false;
-        // détecteur de la bande dynamique
-        qmix::SectionCoeffs det;
-        qmix::SvfState detSt[2];
-        double env = 0.0, dynGain = 0.0, dynS1 = 0.0, dynS2 = 0.0;   // detecteur (puissance) et action lissee (attaque, puis retour en deux etages)
-        void reset() { for (auto& ch : st) for (auto& s : ch) s.reset(); detSt[0].reset(); detSt[1].reset(); }
+        // bande dynamique
+        qmix::DynDetector det;
+        qmix::DynSettings ds;
+        double dynMix = 0.0;                               // 0 = statique, 1 = dynamique (fondu à l'activation)
+        double tFreq = -1, tQ = -1, tAtk = -1, tRel = -1, fFreq = -1, fQ = -1; int tType = -1, fType = -1;   // derniers calculs du détecteur
+        void reset() { base.reset(); full.reset(); }
+        void stop() { base.restart(); full.restart(); det.reset(); primed = false; amt = dynMix = 0.0; lastType = -1; }
     };
     BandDsp dsp[qmix::kNumBands];
-    void runBands (double* L, double* R, int n, bool dynamicOnly, int mode);
-    std::vector<double> workL, workR;   // trajet audio en double précision
+    void runBands (double* L, double* R, const double* trigL, const double* trigR, int n, int mode);
+    void designFilter (BandFilter& f, int type, double freq, double gain, double q, double slopeDb, int designMode, int flavour, bool freshStart);
+    void updateDetector (int band, int type, double freq, double q, double range);
+    void detect (int band, int place, const double* trigL, const double* trigR, int n, double* g);
+    std::vector<double> workL, workR, trigL, trigR;        // trajet audio en double précision ; entrée du plugin (écoutée par les bandes dynamiques)
+    double sScale = 1.0;
+    bool fresh = true;
 
-    //------------------------------------------------------------------ phase linéaire : matrice 2 x 2 de convolutions (L/R + Mid/Side)
+    //------------------------------------------------------------------ phase linéaire
     class FirDesigner;
     std::unique_ptr<FirDesigner> designer;
-    std::unique_ptr<juce::dsp::Convolution> conv[4];   // LL, LR, RL, RR
-    std::atomic<bool> crossNeeded { false }; // termes croisés (bandes Mid / Side)
-    juce::AudioBuffer<float> lpIn, lpTmp;
-    juce::AudioBuffer<float> dryDelay;       // chemin sec retardé (Power) en phase linéaire
-    int dryPos = 0;
-    int activeMode = -1, activeQuality = -1, activeLatency = 0, fadeIn = 0;
+    qmix::LinearEngine* engine = nullptr;                               // utilisé par le fil audio
+    std::atomic<qmix::LinearEngine*> newEngine { nullptr }, retired[4];  // échange avec le fil d'arrière-plan
+    void retireEngine();
+    void runLinear (double* L, double* R, int n);
+    float hopGain[qmix::kNumBands] = {};                 // action des bandes dynamiques au début du pas en cours
+    void delayDry (juce::AudioBuffer<float>& b, int numCh, int n);
+    int activeMode = -1, activeQuality = -1, fadeIn = 0;
 
     qmix::ConsoleColour colour;
     double colorSmooth = 0.5;

@@ -60,6 +60,7 @@ namespace QmixUi
         Colour colour { QmixMenu::kAccent };
         bool bipolar = false, enabledLook = true, onFacade = false;
         std::function<String (float)> format;
+        std::function<void()> onAdjust, onReset;      // réglage au potard / double-clic (retour au réglage d'usine)
     private:
         QmixEditor& ed;
         std::unique_ptr<ParameterAttachment> att;

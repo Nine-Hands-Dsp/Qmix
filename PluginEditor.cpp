@@ -207,6 +207,7 @@ void Knob::mouseDrag (const MouseEvent& e)
     if (! dragging || param == nullptr) return;
     const float k = e.mods.isShiftDown() ? 0.0008f : 0.0045f;
     const float v = jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() * k / jmax (0.6f, ed.sc()));
+    if (onAdjust && std::abs (v - dragStart) > 0.002f) onAdjust();
     att->setValueAsPartOfGesture (param->convertFrom0to1 (v));
 }
 
@@ -224,12 +225,14 @@ void Knob::mouseDoubleClick (const MouseEvent&)
     touchPill();
     if (param == nullptr) return;
     att->setValueAsCompleteGesture (param->convertFrom0to1 (param->getDefaultValue()));
+    if (onReset) { onReset(); repaint(); }
 }
 
 void Knob::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
     touchPill();
     if (param == nullptr) return;
+    if (onAdjust) onAdjust();
     const float step = (e.mods.isShiftDown() ? 0.01f : 0.05f) * (w.deltaY >= 0 ? 1.0f : -1.0f) * jmin (1.0f, std::abs (w.deltaY) * 4.0f);
     att->setValueAsCompleteGesture (param->convertFrom0to1 (jlimit (0.0f, 1.0f, norm + step)));
 }
@@ -243,7 +246,11 @@ BandPanel::BandPanel (QmixEditor& e) : freq (e, "FREQ"), gain (e, "GAIN"), q (e,
     freq.format   = [] (float v) { return hzStr (v); };
     gain.format   = [] (float v) { return dbStr (v); };
     q.format      = [] (float v) { return String (v, v < 10.0f ? 2 : 1); };
-    thresh.format = [] (float v) { return qmix::threshIsAuto (v) ? String ("AUTO") : String (qmix::threshDbFromPos (v), 1) + " dB"; };
+    // seuil : AUTO tant que Dynamics Auto est en service ; tourner le potard passe en manuel, double-clic : retour à AUTO
+    auto isAuto = [this] { return current >= 0 && ed.proc.bandParam[current].dynauto->load() < 0.5f; };
+    thresh.format = [isAuto] (float v) { return isAuto() || qmix::threshIsAuto (v) ? String ("AUTO") : String (qmix::threshDbFromPos (v), 1) + " dB"; };
+    thresh.onAdjust = [this, isAuto] { if (isAuto()) ed.proc.setBandParam (current, "dynauto", 1.0f); };
+    thresh.onReset  = [this] { if (current >= 0) ed.proc.setBandParam (current, "dynauto", 0.0f); };
     range.format  = [] (float v) { return dbStr (v); };
 }
 
@@ -439,8 +446,9 @@ void Display::rebuildCurves()
     std::fill (sumDb.begin(), sumDb.end(), 0.0f);
     auto curve = [&] (const QmixProcessor::BandValues& v, double gainDb, bool dynBand, std::vector<float>& out)
     {
-        // phase linéaire : module analogique exact ; bandes dynamiques : IIR « Analog » ; sinon : moteur du mode
-        if (mode == qmix::linearPhase && ! dynBand)
+        // phase linéaire : module analogique exact ; sinon : moteur du mode
+        ignoreUnused (dynBand);
+        if (mode == qmix::linearPhase)
         {
             const auto d = qmix::designAnalog (v.type, v.freq, gainDb, v.q, v.slope);
             for (int i = 0; i < kPts; ++i) out[(size_t) i] = (float) qmix::analogDb (d, freqs[(size_t) i]);
@@ -459,11 +467,11 @@ void Display::rebuildCurves()
         const auto v = ed.proc.bandValues (b);
         isDyn[(size_t) b] = false;
         if (! v.used) continue;
-        const bool dynBand = qmix::dynActive (v.dyn, v.type, v.range);
+        const bool dynBand = qmix::dynActive (v.dyn, v.type, v.range) && ed.proc.dynamicsAvailable();
         isDyn[(size_t) b] = dynBand;
         const double live = v.gain * scale + (dynBand && v.on ? (double) ed.proc.dynDb[b].load() : 0.0);
         curve (v, live, dynBand, bandDb[(size_t) b]);
-        if (dynBand) curve (v, (v.gain + v.range) * scale, true, rangeDb[(size_t) b]);
+        if (dynBand) curve (v, jlimit (-30.0, 30.0, (double) v.gain + v.range) * scale, true, rangeDb[(size_t) b]);
         if (v.on) for (int i = 0; i < kPts; ++i) sumDb[(size_t) i] += bandDb[(size_t) b][(size_t) i];
     }
     repaint();
@@ -1157,7 +1165,7 @@ String QmixEditor::bandSummary (int b) const
     if (qmix::hasSlope (v.type) && (v.type != qmix::bell || v.slope > 12.05f)) t << "  " << slopeText (b);
     t << "  " << qStr (v.q);
     if (v.place != 0) t << "  " << qmix::placementShort (v.place);
-    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << (v.threshAuto ? String ("AUTO") : String (v.thresh, 1)) << " / " << dbStr (v.range);
+    if (qmix::dynActive (v.dyn, v.type, v.range)) t << "  DYN " << (v.threshAuto ? String ("AUTO") : String (v.thresh, 1)) << " / " << dbStr (v.range) << (proc.dynamicsAvailable() ? "" : "  (OFF: LINEAR ") << (proc.dynamicsAvailable() ? String() : String (qmix::linearQualityName (proc.lpQuality.load())).toUpperCase() + ")");
     if (! v.on) t << "  OFF";
     return t;
 }
@@ -1237,10 +1245,9 @@ void QmixEditor::showQualityMenu()
 {
     PopupMenu m; m.setLookAndFeel (&menuLnf);
     QmixMenu::addHeader (m, fonts, QmixMenu::icoEq, cAccent, "Linear Phase", "Quality / latency");
-    static const char* qn[3] = { "Low", "Medium", "High" };
     const double fs = jmax (1.0, proc.currentRate.load());
-    for (int i = 0; i < 3; ++i)
-        m.addItem (1 + i, String (qn[i]) + "  (" + String (1000.0 * QmixProcessor::firLength (i) / 2 / fs, 1) + " ms)", true, proc.lpQuality.load() == i);
+    for (int i = 0; i < qmix::numLinearQualities; ++i)
+        m.addItem (1 + i, String (qmix::linearQualityName (i)) + "  (" + String (1000.0 * qmix::linearLatency (i, fs) / fs, i < 3 ? 1 : 0) + " ms" + (qmix::linearDynamics (i) ? ")" : ", no dynamics)"), true, proc.lpQuality.load() == i);
     m.showMenuAsync (menuAt(), [this] (int r)
     {
         if (r > 0) { proc.lpQuality = r - 1; proc.phaseMode = qmix::linearPhase; display.rebuildCurves(); repaint(); }
@@ -1257,9 +1264,10 @@ void QmixEditor::showBandMenu (int band)
     for (int t = 0; t < qmix::numTypes; ++t) types.addItem (100 + t, qmix::typeName (t), true, v.type == t);
     for (int i = 0; i < qmix::kNumSlopes; ++i) slopes.addItem (200 + i, slopeMenuText (i), true, std::abs (v.slope - qmix::slopeMenuDb (i)) < 0.05);
     PopupMenu dynm;
-    dynm.addItem (600, "Auto threshold", true, v.threshAuto);
-    for (int i = 0; i < 3; ++i) dynm.addItem (610 + i, String ("Attack: ") + (i == 0 ? "Fast" : i == 1 ? "Auto" : "Slow"), true, std::abs (v.attack - 0.25f * (i + 1)) < 0.01f);
-    for (int i = 0; i < 3; ++i) dynm.addItem (620 + i, String ("Release: ") + (i == 0 ? "Fast" : i == 1 ? "Auto" : "Slow"), true, std::abs (v.release - 0.25f * (i + 1)) < 0.01f);
+    const bool dynAuto = proc.bandParam[band].dynauto->load() < 0.5f;             // Auto : seuil, attaque et retour suivent le signal
+    dynm.addItem (600, "Auto", true, v.threshAuto);
+    for (int i = 0; i < 3; ++i) dynm.addItem (610 + i, String ("Attack: ") + (i == 0 ? "Fast" : i == 1 ? "Medium" : "Slow"), ! dynAuto, ! dynAuto && std::abs (v.attack - 0.25f * (i + 1)) < 0.01f);
+    for (int i = 0; i < 3; ++i) dynm.addItem (620 + i, String ("Release: ") + (i == 0 ? "Fast" : i == 1 ? "Medium" : "Slow"), ! dynAuto, ! dynAuto && std::abs (v.release - 0.25f * (i + 1)) < 0.01f);
     for (int i = 0; i < qmix::numPlacements; ++i) places.addItem (300 + i, qmix::placementName (i), true, v.place == i);
     const char* ids[5] = { "freq", "gain", "q", "thresh", "range" };
     const char* nm[5] = { "Frequency", "Gain", "Q", "Threshold", "Dynamic range" };
@@ -1283,7 +1291,11 @@ void QmixEditor::showBandMenu (int band)
     {
         if (r >= 100 && r < 200) proc.setBandParam (band, "type", (float) (r - 100));
         else if (r >= 200 && r < 300) proc.setBandParam (band, "slope", (float) qmix::slopePosFromDb (qmix::slopeMenuDb (r - 200)));
-        else if (r == 600) proc.setBandParam (band, "dynauto", v.threshAuto ? 1.0f : 0.0f);
+        else if (r == 600)
+        {
+            proc.setBandParam (band, "dynauto", v.threshAuto ? 1.0f : 0.0f);
+            if (v.threshAuto && qmix::threshIsAuto (v.threshPos)) proc.setBandParam (band, "thresh", 0.6666667f);
+        }
         else if (r >= 610 && r < 613) proc.setBandParam (band, "attack", 0.25f * (r - 609));
         else if (r >= 620 && r < 623) proc.setBandParam (band, "release", 0.25f * (r - 619));
         else if (r >= 300 && r < 400) proc.setBandParam (band, "place", (float) (r - 300));
@@ -1347,8 +1359,7 @@ void QmixEditor::showMainMenu()
     for (int i = 0; i < 4; ++i) gl.addItem (140 + i, String ((i + 1) * 25) + " %", true, proc.glowIdx.load() == i);
     PopupMenu modes, qual;
     for (int i = 0; i < qmix::numModes; ++i) modes.addItem (150 + i, qmix::modeName (i), true, proc.phaseMode.load() == i);
-    static const char* qn[3] = { "Low", "Medium", "High" };
-    for (int i = 0; i < 3; ++i) qual.addItem (160 + i, qn[i], true, proc.lpQuality.load() == i);
+    for (int i = 0; i < qmix::numLinearQualities; ++i) qual.addItem (160 + i, String (qmix::linearQualityName (i)) + (qmix::linearDynamics (i) ? "" : "  (no dynamics)"), true, proc.lpQuality.load() == i);
     m.addSubMenu ("Presets", pres);
     m.addSubMenu ("Processing mode", modes);
     PopupMenu flav;
@@ -1374,7 +1385,7 @@ void QmixEditor::showMainMenu()
         else if (r >= nhsize::idDefault && r < nhsize::idDefault + 3) { nhsize::setDefaultIndex ("QMix", r - nhsize::idDefault); proc.uiSizeIdx = -1; setScaleIndex (r - nhsize::idDefault); }
         else if (r >= 140 && r < 144) proc.glowIdx = r - 140;
         else if (r >= 150 && r < 153) { proc.phaseMode = r - 150; display.rebuildCurves(); }
-        else if (r >= 160 && r < 163) proc.lpQuality = r - 160;
+        else if (r >= 160 && r < 160 + qmix::numLinearQualities) { proc.lpQuality = r - 160; display.rebuildCurves(); }
         else if (r >= 170 && r < 170 + qmix::numFlavours) { proc.analogFlavour = r - 170; proc.phaseMode = qmix::analog; display.rebuildCurves(); }
         repaint(); display.repaint();
     });
@@ -1441,7 +1452,7 @@ void QmixEditor::timerCallback()
         const auto v = proc.bandValues (b);
         auto& o = lastVals[(size_t) b];
         const bool diff = v.used != o.used || v.on != o.on || v.type != o.type || v.slope != o.slope || v.place != o.place
-                       || v.dyn != o.dyn || std::abs (v.thresh - o.thresh) > 0.01f || std::abs (v.range - o.range) > 0.005f
+                       || v.dyn != o.dyn || v.threshAuto != o.threshAuto || std::abs (v.thresh - o.thresh) > 0.01f || std::abs (v.range - o.range) > 0.005f
                        || std::abs (v.freq - o.freq) > 0.0005f * o.freq || std::abs (v.gain - o.gain) > 0.002f || std::abs (v.q - o.q) > 0.0005f * o.q;
         if (diff)
         {
@@ -1474,7 +1485,7 @@ void QmixEditor::timerCallback()
         const float dd = proc.dynDb[b].load();
         if (std::abs (dd - lastDyn[(size_t) b]) > 0.05f) { lastDyn[(size_t) b] = dd; changed = true; }
     }
-    const int modeNow = proc.phaseMode.load() * 10 + proc.analogFlavour.load();
+    const int modeNow = proc.phaseMode.load() * 100 + proc.lpQuality.load() * 10 + proc.analogFlavour.load();
     if (modeNow != lastMode) { lastMode = modeNow; changed = true; repaint(); }
     if (changed) { display.rebuildCurves(); panel.repaint(); if (panel.band() >= 0 && panel.wantsWidthChange()) resized(); askRepaint (getLocalBounds().removeFromBottom ((int) (70 * sc()))); }
 
