@@ -1,5 +1,9 @@
 # QMix - historique des modifications
 
+## 1.6.1 (25 déc. 2026)
+- Mode Analog : filtres recalés dans les derniers cas, surtout tout en haut du spectre : Notch, Low Cut et High Cut au-dessus de 18 kHz, cloches à pente raide, Tilt Shelf à Q élevé ou à pente raide, Band Pass à toutes les pentes.
+- Low Cut : bas de la pente plus juste avec un Q entre 0,3 et 0,5.
+
 ## 1.6.0 (25 déc. 2026)
 - La fenêtre s'ouvre tout de suite à la bonne taille : la taille par défaut choisie, jamais une autre avant.
 - Une taille changée dans une fenêtre (menu Plugin Size ou coin tiré à la souris) est gardée, à la taille exacte, et enregistrée avec le projet.
