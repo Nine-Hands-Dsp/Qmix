@@ -491,7 +491,7 @@ void QmixProcessor::updateDetector (int b, int type, double freq, double q, doub
     d.ds.autoThresh = automatic || qmix::threshIsAuto (thrPos);
     d.ds.thresh = jmax (-72.0, qmix::threshDbFromPos (thrPos));                            // plancher réel du détecteur
     d.ds.range = std::abs (range);
-    d.ds.knee = qmix::dynKnee (type, range, q);
+    d.ds.knee = qmix::dynKnee (type, freq, range, q);
 }
 
 // une bande écoute l'entrée du plugin à son emplacement ; en stéréo, le canal le plus fort commande les deux

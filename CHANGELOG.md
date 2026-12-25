@@ -1,5 +1,13 @@
 # QMix - historique des modifications
 
+## 1.5.1 (25 déc. 2026)
+- Bandes dynamiques : attaque, retour et genou recalés à toutes les fréquences, tous les Q, toutes les formes et toutes les vitesses (différence audible surtout avec un Q très large, une attaque lente ou un plateau loin de 1 kHz).
+- Bandes dynamiques dans l'aigu : largeur d'écoute plus juste jusqu'en haut du spectre.
+- Mode Analog : cloches, plateaux et tilt classiques (12 dB/oct) plus justes au-dessus de 5 kHz.
+- Flat Tilt : pente et phase plus régulières sur tout le spectre ; la pente est limitée pour ne jamais pousser 20 Hz ou 20 kHz de plus de 30 dB.
+- Low Cut / High Cut en Brickwall : raideur de la coupure ajustée.
+- Plateaux et Tilt Shelf : résonance légèrement ajustée aux Q extrêmes.
+
 ## 1.5.0 (25 déc. 2026)
 - Bandes dynamiques : moteur entièrement refait (détection, genou, attaque, retour, gain). Le comportement est maintenant juste sur du bruit et de la musique, plus seulement sur un son tenu.
 - Dynamics Auto : vrai seuil automatique, qui suit le niveau de la bande ; attaque et retour automatiques. C'est le réglage par défaut des nouvelles bandes (avant : un seuil fixe à −20,5 dB).

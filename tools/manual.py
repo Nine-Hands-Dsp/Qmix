@@ -170,7 +170,7 @@ f.append(table([["Forme", "Réglages", "Remarques"],
                 ["Notch", "FREQ, Q", "Supprime une fréquence précise (ronflement, sifflement). Q élevé = encoche étroite."],
                 ["Band Pass", "FREQ, Q, pente", "Ne garde que la bande autour de la fréquence (effet téléphone, écoute d'une zone). La pente règle la raideur de chaque côté."],
                 ["Tilt Shelf", "FREQ, GAIN, Q, pente", "Bascule le spectre autour de la fréquence : +gain dans l'aigu, −gain dans le grave ; la pente règle la raideur de la bascule, Q son rebond."],
-                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, d'un bout à l'autre du spectre (gain négatif limité à −26,5 dB). Q sans effet."],
+                ["Flat Tilt", "FREQ, GAIN", "Pente régulière sur tout le spectre, pivot sur la fréquence : gain / 5 dB par octave, d'un bout à l'autre du spectre (limitée pour ne jamais pousser 20 Hz ou 20 kHz de plus de 30 dB). Q sans effet."],
                 ["All Pass", "FREQ, Q", "Ne change pas le niveau, seulement la phase autour de la fréquence (alignement de deux sources, par exemple)."]],
                [36 * mm, 28 * mm, W - 64 * mm]))
 f.append(P("Placement stéréo", "h2"))

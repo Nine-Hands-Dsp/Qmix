@@ -34,63 +34,56 @@ namespace qmix
         return (2 * t3 - 3 * t2 + 1) * y[i] + (t3 - 2 * t2 + t) * h * tg (i) + (3 * t2 - 2 * t3) * y[i + 1] + (t3 - t2) * h * tg (i + 1);
     }
 
-    // temps en millisecondes : attaque, tenue, remplissage et vidange du réservoir lent, retour
-    struct DynTimes { double attack = 3.37, hold = 9.35, fill = 57.25, slow = 242.9, release = 49.45; };
+    // étendue d'une bande (Hz), bornée au spectre utile : d'elle dépendent tous les temps et le genou
+    struct DynSpan { double low, high, octaves, centre; };
+    inline DynSpan dynSpan (int type, double hz, double q)
+    {
+        DynSpan s;
+        if (type == lowShelf)       { s.low = 20.0; s.high = std::max (20.0, hz); }
+        else if (type == highShelf) { s.low = std::min (30000.0, hz); s.high = 30000.0; }
+        else
+        {
+            q = std::clamp (q, 0.025, 40.0);
+            if (type == tiltShelf || type == flatTilt) q = 2.0 * std::pow (q, kShelfQExp);           // tilt : largeur de la bascule
+            const double half = std::exp (std::asinh (1.41421356237 / q));
+            s.low = std::max (10.0, hz / half); s.high = std::min (30000.0, hz * half);
+            if (s.high < s.low) s.high = s.low;
+        }
+        s.octaves = std::log2 (s.high / s.low);
+        s.centre = std::sqrt (s.low * s.high);
+        return s;
+    }
+
+    // constantes de temps en millisecondes : attaque, tenue, remplissage et vidange du réservoir lent, retour
+    struct DynTimes { double attack = 3.38, hold = 9.28, fill = 57.2, slow = 242.9, release = 49.4; };
 
     inline DynTimes dynTimes (int type, double hz, double q, double attack01, double release01)
     {
-        // à 50 % d'attaque et de retour, cloche de Q 1, selon la fréquence
-        static const double lf[6]  = { std::log (50.0), std::log (100.0), std::log (300.0), std::log (1000.0), std::log (5000.0), std::log (12000.0) };
-        static const double tA[6]  = { 7.71, 6.81, 4.70, 3.375, 2.49, 1.88 }, tH[6] = { 15.3, 15.2, 11.33, 9.33, 8.55, 7.95 }, tR[6] = { 72.8, 72.8, 55.5, 49.45, 47.4, 47.3 };
-        // selon le Q (à 1 kHz)
-        static const double lq[4]  = { std::log (0.3), 0.0, std::log (4.0), std::log (12.0) };
-        static const double qA[4]  = { 6.892, 3.375, 1.892, 1.788 }, qH[4] = { 13.6, 9.33, 7.41, 7.41 };
-        // remplissage du réservoir, selon le bord grave de la bande
-        static const double le[7]  = { std::log (180.0), std::log (518.0), std::log (839.0), std::log (943.0), std::log (1000.0), std::log (2588.0), std::log (6200.0) };
-        static const double tF[7]  = { 52.12, 57.25, 73.3, 76.8, 78.4, 84.0, 91.0 };
-        static const double px[5]  = { 0.0, 0.25, 0.5, 0.75, 1.0 }, fillAtt[5] = { 5.87, 4.91, 0.0, -4.4, -4.4 };
-        static const double phi[5] = { 0.0, 0.0727, 0.2615, 0.515, 1.0 };
-
-        const double x = std::log (std::clamp (hz, 10.0, 30000.0)), lqv = std::log (std::clamp (q, 0.025, 40.0));
+        const auto s = dynSpan (type, hz, q);
         const double a = std::clamp (attack01, 0.0, 1.0), r = std::clamp (release01, 0.0, 1.0);
+        const double wide = std::clamp ((s.octaves - 2.0) / 6.0, 0.0, 1.0), deep = std::min (1.0, 100.0 / s.centre);   // bande large ; bande grave
+        // attaque la plus longue, selon le bord grave de la bande
+        const double x = std::log (std::clamp (s.low, 10.0, 20000.0) / 1000.0);
+        const double longest = std::min (245.65, std::exp (4.08939661 + x * (-0.279407158 + x * (0.0343797801 + x * 0.00253873621))));
+        const double att = 0.25 + longest * a * a * a * a;
+        // retour, relatif à la position 50 %
+        static const double rx[5] = { 0.0, 0.125, 0.25, 0.375, 0.5 }, ry[5] = { 0.02088, 0.0391, 0.2917, 0.599, 1.0 };
+        const double rel = r <= 0.5 ? monoInterp (rx, ry, 5, r) : r <= 0.71464 ? 1.0 + 3.208 * (r - 0.5) : 3.7711 - 7.298 * (1.0 - r);
+        constexpr double k = 0.43429448190325;                                                       // 1 / ln 10 : durées données pour 90 % du trajet
         DynTimes t;
-        t.attack  = monoInterp (lf, tA, 6, x);
-        t.hold    = monoInterp (lf, tH, 6, x);
-        t.release = monoInterp (lf, tR, 6, x);
-        double edge = x;
-        if (type == lowShelf)       { t.attack *= 9.414 / 3.375; t.hold *= 15.2 / 9.33; t.release *= 65.2 / 49.45; edge = 0.0; }
-        else if (type == highShelf) { t.attack *= 3.833 / 3.375; t.hold *= 10.8 / 9.33; t.release *= 47.35 / 49.45; }
-        else
-        {
-            const bool tilt = type == tiltShelf || type == flatTilt;              // tilt : temps d'une cloche trois fois plus étroite
-            const double lqt = lqv + (tilt ? std::log (3.0) : 0.0);
-            t.attack *= monoInterp (lq, qA, 4, lqt) / 3.375;
-            t.hold   *= monoInterp (lq, qH, 4, lqt) / 9.33;
-            const double w = 0.70710678 / (std::clamp (q, 0.025, 40.0) * (tilt ? 1.87 : 1.0));   // demi-largeur de la bande
-            edge = x + std::log (std::sqrt (1.0 + w * w) - w);
-        }
-        t.attack = std::clamp (t.attack, 1.2, 10.0);
-        t.hold = std::clamp (t.hold, 7.4, 15.3);
-        t.release = std::clamp (t.release, 47.3, 72.8);
-        const double fill50 = monoInterp (le, tF, 7, edge);
-        {
-            const double s = std::clamp ((fill50 - 52.1) / 78.0, 1.0e-4, 0.9999), l = std::log (s / (1.0 - s)) + monoInterp (px, fillAtt, 5, a);
-            t.fill = 52.1 + 78.0 / (1.0 + std::exp (-l));
-        }
-        t.attack *= (1.05 + 37.17 * a * a * a * a) / 3.373;
-        const double ph = monoInterp (px, phi, 5, r);
-        t.slow = 110.5 + 503.0 * ph;
-        t.release *= (1.1 + 185.6 * ph) / 49.63;
+        t.attack  = k * (att + 10.0 * wide);
+        t.hold    = k * (15.0 + 20.0 * std::min (1.0, wide + deep));
+        t.fill    = k * std::max (120.0, 300.0 - 30.0 * att);
+        t.slow    = k * (250.0 + 309.2 * rel);
+        t.release = k * (107.787 + 59.886 * deep) * rel;
         return t;
     }
 
-    // demi-genou (dB) selon la plage, le Q et la forme
-    inline double dynKnee (int type, double range, double q)
+    // demi-genou (dB) selon la plage et la largeur de la bande
+    inline double dynKnee (int type, double hz, double range, double q)
     {
         const double r = std::min (30.0, std::abs (range)) / 30.0;
-        if (type == tiltShelf || type == flatTilt) q *= 3.0;
-        const double shape = type == lowShelf ? 3.99 : type == highShelf ? 2.87 : 0.4726 / (std::max (0.2, q) * std::max (0.2, q));
-        return 1.5 + 21.0 * r * r + shape;
+        return 1.5 + 21.0 * r * r + 1.5 * std::clamp (dynSpan (type, hz, q).octaves - 3.0, 0.0, 5.0);
     }
 
     struct DynSettings
@@ -105,6 +98,11 @@ namespace qmix
             Section s;
             s.fn = hz; s.g = prewarp (hz, fs);
             s.k = 1.41421356237 / std::min (1.5 * q, 10.0);
+            if (type != lowShelf && type != highShelf)                                 // largeur exacte jusqu'en haut du spectre
+            {
+                const double w = kPi * std::min (hz, 0.49 * fs) / fs;
+                s.k *= std::tan (w) / w;
+            }
             if (type == lowShelf)       { s.m0 = 0; s.m1 = 0; s.m2 = 1; }
             else if (type == highShelf) { s.m0 = 1; s.m1 = -s.k; s.m2 = -1; }
             else                        { s.m0 = 0; s.m1 = s.k; s.m2 = 0; }
@@ -148,7 +146,8 @@ namespace qmix
                 }
                 if (c > e) e = c; else e += (c - e) * s.cH;
                 z += (e - z) * (e > z ? s.cF : s.cS);
-                if (e > y) y += (e - y) * s.cA; else y += (std::max (e, z) - y) * s.cR;
+                const double goal = std::max (e, z);
+                y += (goal - y) * (goal > y ? s.cA : s.cR);
                 g[i] = y;
             }
             if (! (std::isfinite (y) && std::isfinite (z) && std::isfinite (m))) { reset(); std::fill (g, g + n, 0.0); return; }

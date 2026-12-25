@@ -101,7 +101,7 @@ namespace qmix
     inline const char* flavourName (int f) { static const char* n[numFlavours] = { "Clean", "Crisp", "Vintage" }; return n[std::clamp (f, 0, numFlavours - 1)]; }
     inline const char* flavourShort (int f) { static const char* n[numFlavours] = { "ANALOG", "CRISP", "VINTAGE" }; return n[std::clamp (f, 0, numFlavours - 1)]; }
 
-    constexpr double kShelfQExp = 0.47;               // plateaux : résonance = Q affiché ^ 0,47
+    constexpr double kShelfQExp = 0.46975447;         // plateaux : résonance = Q affiché ^ (5 ln 2 / ln 1600), soit 2^±2,5 en bout de course
     inline double flavourQ (int flavour, int type, double q, double db)
     {
         const double x = std::min (1.0, std::abs (db) / 18.0);           // part du gain maximal des deux consoles (±18 dB)
@@ -144,7 +144,16 @@ namespace qmix
     //  d'une octave de large. Mesuré : cloches, plateaux, coupes, notch, passe-bande et tilt suivent tous ce
     //  rapport (écart < 0,1 dB sur toute la course de Q et de gain).
     constexpr double kQScale = 0.70710678118654752;
-    constexpr double kFlatTiltMin = -26.47;              // Flat Tilt : la pente négative ne descend pas plus bas
+    // Flat Tilt : bas de la droite (Hz), écart entre deux plateaux (octaves) ; la pente est limitée pour ne jamais pousser de plus
+    // de 30 dB un bord du spectre (20 Hz ou 20 kHz)
+    constexpr double kFlatTiltLow = 3.5355339059, kFlatTiltStep = 2.5;
+    constexpr int kFlatTiltSections = 6;
+    inline double flatTiltSlope (double hz, double db)                    // dB par octave
+    {
+        const double s = db / 5.0;
+        if (s < 0.0) return hz > 20.0 ? std::max (s, -30.0 / std::log2 (hz / 20.0)) : s;
+        return hz < 20000.0 ? std::min (s, 30.0 / std::log2 (20000.0 / hz)) : s;
+    }
 
     //------------------------------------------------------------------ prototypes de Butterworth d'ordre n quelconque
     //  Ordre non entier : l paires complètes d'angle (n − 1 − 2i) / n × 90°, plus un étage incomplet qui se referme
@@ -291,8 +300,9 @@ namespace qmix
     inline void addWall (Design& d, bool hp, double hz)
     {
         static const double T[kWallPairs][3] = {
-            { 6.2607111, 0.7764570, 0.4398264 }, { 2.2483448, 0.6013884, 0.6356956 }, { 1.5349918, 0.3831312, 0.8151409 },
-            { 1.2840147, 0.2132173, 0.9279825 }, { 1.1804140, 0.1027717, 0.9879746 }, { 1.1413855, 0.0301637, 1.0131773 } };
+            { 6.2580827908, 0.7724940860, 0.4379832627 }, { 2.2475026807, 0.5983870436, 0.6346081788 },
+            { 1.5345188525, 0.3812559513, 0.8145273518 }, { 1.2836986545, 0.2121756198, 0.9276284388 },
+            { 1.1801751937, 0.1022642684, 0.9877507701 }, { 1.1411796884, 0.0300133127, 1.0130061188 } };
         for (const auto& t : T)
         {
             const double w2 = t[2] * t[2], g = w2 / (t[0] * t[0]);
@@ -376,14 +386,13 @@ namespace qmix
             case tiltShelf:                                        // -gain dans le grave, +gain dans l'aigu, pivot sur la fréquence
                 addShelf (d, { invert, hz, 1.0 }, 2.0 * db, shelfOrder (slopeDb), res, std::pow (10.0, -db / 20.0));
                 break;
-            case flatTilt:                                         // droite de gain/5 dB par octave sur tout le spectre, 0 dB à la fréquence
+            case flatTilt:                                         // pente de gain/5 dB par octave sur tout le spectre, 0 dB à la fréquence
             {
-                constexpr int N = 14; constexpr double f0 = 4.0;           // un plateau d'ordre 1 par octave, de 4 Hz à 65 kHz
-                const double step = std::max (db, kFlatTiltMin) / 5.0, h = std::pow (10.0, step / 20.0);
-                const double c = std::pow (10.0, -step * std::log2 (hz / f0) / 20.0);
-                for (int i = 0; i < N; ++i)
+                const double slope = flatTiltSlope (hz, db), h = std::pow (10.0, slope * kFlatTiltStep / 20.0);
+                const double c = std::pow (10.0, slope * std::log2 (kFlatTiltLow / hz) / 20.0);
+                for (int i = 0; i < kFlatTiltSections; ++i)              // un plateau d'ordre 1 toutes les deux octaves et demie
                 {
-                    const double fc = f0 * std::pow (2.0, i + 0.5);
+                    const double fc = kFlatTiltLow * std::pow (2.0, kFlatTiltStep * (i + 0.5));
                     auto& s = d.s[d.n++]; s.firstOrder = true; s.fn = fc * std::sqrt (h);
                     const double sc = i == 0 ? c : 1.0;
                     s.m0 = sc * h; s.m2 = sc * (1.0 - h);
@@ -731,39 +740,113 @@ namespace qmix
     }
 
     // conception numérique complète selon le mode (en phase linéaire : sections appariées, pour l'affichage d'appoint)
-    // Droite inclinée en numérique : un plateau d'ordre 1 par octave de tan (pi f / fs). Tout en haut, la hauteur
-    // des six derniers est ajustée pour que la droite reste droite jusqu'au bord du spectre.
-    inline void digitalFlatTilt (Design& d, double hz, double db, double fs)
+    // Section d'ordre 2 dont le niveau est exact à cinq points choisis (0 Hz compris) ; un point répété y donne aussi la pente exacte.
+    // Au carré, une section numérique est un rapport de deux polynômes en p = sin²(w / 2) : cinq conditions, cinq inconnues.
+    inline bool matchPoints (Section& s, double fs, const double (&at)[5])
     {
-        static const double W[6] = { 0.20218, 0.10372, 0.77753, 1.01374, 0.99852, 1.00004 };
-        d.n = 0;
-        const double step = std::max (db, kFlatTiltMin) / 5.0;
-        const int N = std::min (kMaxSections, 1 + (int) std::ceil (std::log2 (4.0 * fs / (kPi * 5.0))));    // jusque sous 5 Hz
-        const double low = 4.0 * std::pow (2.0, 1 - N);
-        const double c = std::pow (10.0, step * (std::log2 (low * fs / (kPi * hz)) - 0.5) / 20.0);
-        for (int i = 0; i < N; ++i)
+        const double A = s.m0 + s.m2, B = s.m0 * s.k + s.m1;
+        double M[5][6];
+        for (int i = 0; i < 5; ++i)
         {
-            const double h = std::pow (10.0, step * (i < 6 ? W[i] : 1.0) / 20.0), wp = 4.0 * std::pow (2.0, -i) * std::sqrt (h);
-            auto& s = d.s[d.n++]; s.firstOrder = true; s.fn = std::atan (wp) * fs / kPi; s.g = wp; s.k = 1.0;
-            const double sc = i == N - 1 ? c : 1.0;
-            s.m0 = sc * h; s.m1 = 0.0; s.m2 = sc * (1.0 - h);
+            const bool slope = i > 0 && at[i] == at[i - 1];
+            const double w = 2.0 * kPi * at[i] / fs, p = phi1 (w), W = (at[i] / s.fn) * (at[i] / s.fn);
+            const double x = A - s.m0 * W, y = 1.0 - W, N = x * x + B * B * W, D = y * y + s.k * s.k * W, v = N / D;
+            double* r = M[i];
+            if (! slope) { r[0] = 1; r[1] = p; r[2] = p * p; r[3] = -v * p; r[4] = -v * p * p; r[5] = v; continue; }
+            const double dv = ((B * B - 2.0 * s.m0 * x) * D - N * (s.k * s.k - 2.0 * y)) / (D * D);
+            const double dW = w > 1.0e-9 ? 4.0 * W / (w * std::sin (w)) : 4.0 * std::pow (fs / (2.0 * kPi * s.fn), 2.0), d = dv * dW;
+            r[0] = 0; r[1] = 1; r[2] = 2.0 * p; r[3] = -v - p * d; r[4] = -2.0 * p * v - p * p * d; r[5] = d;
+        }
+        double scale[5];
+        for (int c = 0; c < 5; ++c) { double m = 0; for (auto& r : M) m = std::max (m, std::abs (r[c])); if (! (m > 0)) return false; scale[c] = 1.0 / m; for (auto& r : M) r[c] *= scale[c]; }
+        for (int c = 0; c < 5; ++c)
+        {
+            int b = c; for (int i = c + 1; i < 5; ++i) if (std::abs (M[i][c]) > std::abs (M[b][c])) b = i;
+            if (std::abs (M[b][c]) < 1.0e-14) return false;
+            if (b != c) std::swap (M[b], M[c]);
+            for (int i = 0; i < 5; ++i) if (i != c) { const double k = M[i][c] / M[c][c]; for (int j = c; j < 6; ++j) M[i][j] -= k * M[c][j]; }
+        }
+        double q[5]; for (int c = 0; c < 5; ++c) q[c] = scale[c] * M[c][5] / M[c][c];
+        // polynôme en p -> coefficients à phase minimale
+        auto factor = [] (double c0, double c1, double c2, double (&o)[3])
+        {
+            const double e = c0 + c1 + c2;                                   // niveau à fs / 2, au carré
+            if (! (c0 >= 0.0 && e >= 0.0)) return false;
+            const double r0 = std::sqrt (c0), r1 = std::sqrt (e), h = 0.5 * (r0 + r1), t = h * h - 0.25 * c2;
+            if (! (t >= 0.0)) return false;
+            o[0] = 0.5 * (h + std::sqrt (t)); o[1] = 0.5 * (r0 - r1);
+            if (! (o[0] > 0.0)) return false;
+            o[2] = 0.25 * c2 / (4.0 * o[0]);
+            return true;
+        };
+        double b[3], a[3];
+        if (! factor (q[0], q[1], q[2], b) || ! factor (1.0, q[3], q[4], a)) return false;
+        if (s.m0 + s.m2 < 0.0) for (auto& v : b) v = -v;
+        const double a1 = a[1] / a[0], a2 = a[2] / a[0];
+        if (! (std::abs (a2) < 0.9999999 && std::abs (a1) < 1.0 + a2)) return false;
+        biquadToSvf (s, b[0] / a[0], b[1] / a[0], b[2] / a[0], a1, a2);
+        return true;
+    }
+
+    // cloche, plateau ou tilt classique (12 dB/oct) : points où le niveau est exact ; false si cette méthode ne convient pas
+    // (cloche trop haute, plateau résonant ou très doux)
+    inline bool matchClassic (Section& s, int type, double hz, double q, double fs)
+    {
+        const Section an = s;
+        if (type == bell)
+        {
+            if (hz > 0.37 * fs) return false;
+            if (! matchPoints (s, fs, { 0.0, 0.2 * hz, 0.96 * hz, hz, 0.419 * fs })) { s = an; return false; }
+        }
+        else if (std::abs (std::log (q)) > 0.25 || ! matchPoints (s, fs, { 0.0, 0.0, 0.5 * hz, 0.5 * hz, 0.5 * fs })) { s = an; return false; }
+        for (const double f : { 0.1 * fs, 0.25 * fs, 0.35 * fs, 0.42 * fs })   // contrôle : jamais loin de l'analogique
+        {
+            const std::complex<double> sj (0.0, prewarp (f, fs) / s.g);
+            const double r = std::abs (s.m0 + (s.m1 * sj + s.m2) / (sj * sj + s.k * sj + 1.0)) / std::abs (sectionAnalog (an, f));
+            if (! (r > 0.9 && r < 1.12)) { s = an; return false; }
+        }
+        return true;
+    }
+
+    // Flat Tilt en numérique : chaque plateau d'ordre 1 garde son niveau exact à 0 Hz et à deux fréquences choisies
+    inline void matchFlatTilt (Design& d, double fs)
+    {
+        for (int i = 0; i < d.n; ++i)
+        {
+            auto& s = d.s[i];
+            const bool high = fs > 64000.0;
+            const double f1 = i < 4 ? std::min (s.fn, 0.2 * fs) : high ? 9000.0 : (i == 4 ? 0.01 : 0.4225) * fs, f2 = i < 4 ? 0.45 * fs : high ? 20000.0 : (i == 4 ? 0.499 : 0.4827) * fs;
+            const double dc = s.m0 + s.m2, p1 = phi1 (2.0 * kPi * f1 / fs), p2 = phi1 (2.0 * kPi * f2 / fs);
+            const double m1 = std::norm (sectionAnalog (s, f1)) / (dc * dc), m2 = std::norm (sectionAnalog (s, f2)) / (dc * dc);
+            // |H|² = (1 + B p) / (1 + D p), p = sin²(w / 2)
+            const double det = p1 * p2 * (m1 - m2);
+            const double D = std::abs (det) < 1.0e-14 ? 0.0 : ((m2 - 1.0) * p1 - (m1 - 1.0) * p2) / det, B = (m1 - 1.0) / p1 + m1 * D;
+            const double n = std::sqrt (std::max (1.0e-9, 1.0 + B)), e = std::sqrt (std::max (1.0e-9, 1.0 + D));   // niveaux à fs / 2
+            const double a1 = (1.0 - e) / (1.0 + e), b0 = dc * (1.0 + n) / (1.0 + e), b1 = dc * (1.0 - n) / (1.0 + e);
+            const double g = (1.0 + a1) / (1.0 - a1), N0 = (b0 + b1) * (1.0 + g) * 0.5 / g, N1 = (b0 - b1) * (1.0 + g) * 0.5;
+            s.g = g; s.m0 = N1; s.m2 = N0 - N1;
         }
     }
 
     inline Design design (int type, double hz, double db, double q, double slopeDb, double fs, int mode = zeroLatency, int* kinds = nullptr, bool reuse = false, int flavour = flavourClean)
     {
         if (mode == analog) q = flavourQ (flavour, type, q, db);
-        if (type == flatTilt)
-        {
-            Design t; digitalFlatTilt (t, hz, db, fs);
-            if (kinds != nullptr) for (int i = 0; i < t.n; ++i) kinds[i] = mkBilinear;
-            return t;
-        }
         auto d = designAnalog (type, hz, db, q, slopeDb);
         if ((type == lowCut || type == highCut) && isBrickwall (slopeDb))    // les sections se complètent : même transposition pour toutes
         {
             const double g = prewarp (hz, fs);
             for (int i = 0; i < d.n; ++i) { d.s[i].g = g * d.s[i].fn / hz; if (kinds != nullptr) kinds[i] = mkBilinear; }
+            return d;
+        }
+        if (type == flatTilt)                                                // même calcul dans tous les modes : des plateaux dépassent fs / 2
+        {
+            matchFlatTilt (d, fs);
+            if (kinds != nullptr) for (int i = 0; i < d.n; ++i) kinds[i] = mkBilinear;
+            return d;
+        }
+        if (mode != zeroLatency && d.n == 1 && ! d.s[0].firstOrder && hasGain (type) && matchClassic (d.s[0], type, hz, q, fs))
+        {
+            if (kinds != nullptr) kinds[0] = mkBilinear;
             return d;
         }
         if (mode != zeroLatency) { toMatched (d, fs, kinds, reuse); return d; }
