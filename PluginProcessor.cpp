@@ -1354,14 +1354,13 @@ void QmixProcessor::getStateInformation (MemoryBlock& dest)
                 map << c << "=" << wp->paramID << ";";
     state.setProperty ("midiMap", map, nullptr);
     state.setProperty ("qfmt", 5, nullptr);
-    if (auto xml = state.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, dest); }
+    if (auto xml = state.createXml()) copyXmlToBinary (*xml, dest);
 }
 
 void QmixProcessor::setStateInformation (const void* data, int size)
 {
     if (auto xml = getXmlFromBinary (data, size))
     {
-        ownSize.load (*xml);
         auto t = ValueTree::fromXml (*xml);
         if (! t.isValid()) return;
         if ((int) t.getProperty ("qfmt", 1) < 5) migrateOldState (t, (int) t.getProperty ("qfmt", 1));

@@ -1,5 +1,8 @@
 # QMix - historique des modifications
 
+## 1.7.1 (25 déc. 2026)
+- Une taille de fenêtre changée à la main (menu Plugin Size ou coin tiré à la souris) vaut tant que la session est ouverte, même si la fenêtre est fermée puis rouverte. Elle n'est plus enregistrée : à la réouverture du projet, la fenêtre est à la taille par défaut.
+
 ## 1.7.0 (25 déc. 2026)
 - Nouveau mode Natural Phase : la justesse du mode Analog jusqu'en haut du spectre, avec une phase plus proche de l'analogique. Latence courte : 7 ms à 48 kHz.
 - Bandes dynamiques spectrales (Spectral) : la bande n'agit que sur les fréquences qui dépassent le seuil, pas sur toute sa largeur. Réglages Density et Tilt. La courbe à l'écran montre en direct ce qui est touché.
