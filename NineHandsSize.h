@@ -151,6 +151,7 @@ namespace NineHandsSize
                 if (mouseButtonDown() || now - changedMs < 120.0) return;
                 dragged = false;
                 steady = true;
+                dragEndMs = now;
                 if (! hostMaximized()) keep (cur);
                 last = wanted();
                 return;
@@ -268,7 +269,9 @@ namespace NineHandsSize
             seen = current();
             if (! wasResized || seen == before) return;             // l'autre dimension seulement (panneau ouvert ou ferme) : pas un choix de taille
             changedMs = Time::getMillisecondCounterHiRes();
-            if (shown && released && ! giving && mouseButtonDown() && (steady || pointerOnEdge (*ed))) dragged = true;
+            if (! shown || giving) return;
+            const bool ending = changedMs - dragEndMs < 700.0;                  // derniers mouvements recus apres le relachement
+            if (ending || (released && mouseButtonDown() && (steady || pointerOnEdge (*ed)))) dragged = true;
         }
 
         bool hostMaximized() const
@@ -288,7 +291,7 @@ namespace NineHandsSize
         int maxSize = 0, last = 0, tries = 0, seen = 0, good = 0;
         std::function<void (int)> apply;
         Measure measure = byHeight;
-        double startedMs = 0.0, lastTickMs = 0.0, lastTryMs = 0.0, changedMs = 0.0;
+        double startedMs = 0.0, lastTickMs = 0.0, lastTryMs = 0.0, changedMs = 0.0, dragEndMs = -1.0e9;
         bool shown = false, released = false, steady = false, dragged = false, giving = false;
 
         JUCE_DECLARE_NON_COPYABLE (SizeKeeper)
